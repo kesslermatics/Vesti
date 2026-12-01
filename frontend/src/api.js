@@ -804,6 +804,18 @@ export const api = {
     );
   },
 
+  // Anprobe zum gespeicherten Look: ohne Body neu generieren (KI, ~3-4 Cent),
+  // mit { image_base64, image_mime } ein schon erzeugtes Bild übernehmen.
+  async saveOutfitTryon(id, image = null) {
+    return handle(
+      await fetch(`${BASE}/api/outfits/saved/${id}/tryon`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(image || {}),
+      })
+    );
+  },
+
   async regenerateOutfitTitle(id) {
     return handle(
       await fetch(`${BASE}/api/outfits/saved/${id}/regenerate-title`, {

@@ -3,6 +3,7 @@ import json
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -15,11 +16,11 @@ from .auth import (
 )
 from .analytics import compute_stats
 from .brands import KNOWN_BRANDS, canonicalize, normalize_key
-from .categories import CATEGORIES, CATEGORY_GROUPS, MATERIALS, OCCASIONS, SEASONS, STYLES
+from .categories import CATEGORIES, CATEGORY_GROUPS, MATERIALS, OCCASIONS, SEASONS, STYLES, normalize_category
 from .collections_api import router as collections_router
 from .collections_api import user_accessories, user_fragrances, user_watches
 from .mcp_api import router as mcp_router
-from .outfits_api import router as outfits_router
+from .outfits_api import generate_tryon_for_items, router as outfits_router
 from .config import get_settings
 from .database import Base, engine, get_db
 from .accessories import (
@@ -108,6 +109,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def not_modified(request: Request, call_next):
+    """Bild unveraendert (gleicher ETag wie im Browser): 304 ohne Bilddaten statt erneut alles zu senden."""
+    response = await call_next(request)
+    etag = response.headers.get("etag")
+    if etag and request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": response.headers.get("cache-control", "")})
+    return response
 
 
 app.include_router(collections_router)
@@ -895,7 +906,7 @@ def create_item(
     item = models.ClothingItem(
         user_id=user.id,
         name=payload.name,
-        category=payload.category,
+        category=normalize_category(payload.category),
         color=payload.color,
         material=payload.material,
         pattern=payload.pattern,
@@ -1123,7 +1134,8 @@ def update_item(
     }
     for field in updatable:
         if field in payload:
-            setattr(item, field, str(payload[field] or ""))
+            value = str(payload[field] or "")
+            setattr(item, field, normalize_category(value) if field == "category" else value)
 
     # Details-Dict partiell mergen
     if "details" in payload and isinstance(payload["details"], dict):
@@ -1235,7 +1247,7 @@ def reanalyze_item(
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Analyse fehlgeschlagen: {exc}")
 
-    category = quick.get("category") or item.category
+    category = normalize_category(quick.get("category") or item.category)
 
     # Schritt 2: Details — mit bekannten Marken des Nutzers
     known_brands = _user_brands(db, user.id)
@@ -1458,6 +1470,8 @@ def generate_outfits_endpoint(
     note = payload.get("note", "")
     count = min(10, max(1, int(payload.get("count", 5))))
     weather = payload.get("weather", "")
+    # Schon gezeigte Looks (je eine Liste von Item-IDs): "Weitere Looks" soll andere bringen
+    avoid_ids = [combo for combo in (payload.get("avoid") or []) if isinstance(combo, list)][:20]
     
     ci = models.ClothingItem
     all_items = db.execute(
@@ -1485,6 +1499,10 @@ def generate_outfits_endpoint(
     fragrances = user_fragrances(db, user.id)
     accessories = user_accessories(db, user.id)
 
+    names = {r.id: r.name or r.category for r in all_items}
+    avoid = [[names[i] for i in combo if i in names] for combo in avoid_ids]
+    avoid = [combo for combo in avoid if combo]
+
     try:
         result = openai_service.generate_outfits(
             wardrobe,
@@ -1495,6 +1513,7 @@ def generate_outfits_endpoint(
             fragrances=fragrances,
             weather=weather,
             accessories=accessories,
+            avoid=avoid,
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Outfit-Generierung fehlgeschlagen: {exc}")
@@ -1574,33 +1593,7 @@ def outfit_tryon(
     if not item_ids:
         raise HTTPException(status_code=400, detail="Keine Teile angegeben.")
 
-    # Bevorzugt das Hauptbild jedes Teils als Referenz (max. ~10 Teile)
-    refs: list[tuple[bytes, str]] = []
-    labels: list[str] = []
-    for iid in item_ids[:10]:
-        it = db.get(models.ClothingItem, iid)
-        if not it or it.user_id != user.id or not it.image_data:
-            continue
-        refs.append((it.image_data, it.image_mime or "image/jpeg"))
-        label = it.name or it.category
-        if it.color:
-            label = f"{label} ({it.color})"
-        labels.append(label)
-
-    if not refs:
-        raise HTTPException(status_code=400, detail="Keine gültigen Teile gefunden.")
-
-    try:
-        result = openai_service.generate_outfit_tryon(refs, labels, occasion)
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        _raise_image_error(exc)
-
-    if not result:
-        raise HTTPException(status_code=502, detail="Es konnte kein Bild erzeugt werden.")
-
-    data, mime = result
+    data, mime = generate_tryon_for_items(db, user, item_ids, occasion)
     return {
         "image_base64": base64.b64encode(data).decode(),
         "image_mime": mime,

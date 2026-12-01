@@ -1,8 +1,33 @@
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRight, Bookmark, Droplets, Gem, Loader2, Plus, RotateCcw, Sparkles, Watch, X } from "lucide-react";
 import { api } from "../api";
-import { SelectField, TextField } from "./Field";
+import { TextField } from "./Field";
+import Picker from "./boutique/Picker";
+import FlatLay, { layerSort } from "./boutique/FlatLay";
+import { pickThumb } from "./boutique/GarmentCard";
+import PinnedPhoto from "./boutique/PinnedPhoto";
 
+// Wetter: kurz und bildlich statt meteorologisch – schnell gewählt.
+const WEATHER = ["heiß (über 28°C)", "warm und sonnig", "angenehm (ca. 18°C)", "kühl (unter 15°C)", "kalt (unter 5°C)", "regnerisch", "windig", "Schnee"];
+
+// Zwei Looks auf einmal: geht schneller, und mehr braucht man selten. "Zwei weitere" holt Nachschub.
+const BATCH = 2;
+
+// Was der Stylist gerade tut – wechselt im Kreis, solange er arbeitet.
+const WORKING = [
+  "Dein Stylist sieht sich deine Garderobe an …",
+  "Er legt Oberteile und Hosen nebeneinander …",
+  "Er sucht die passenden Schuhe aus …",
+  "Er wählt Uhr und Duft zum Look …",
+  "Er prüft, ob alles zum Anlass passt …",
+];
+
+/**
+ * Der Stylist auf der Sammlungsseite: aus der schwarzen Karte wird ein kurzes Formular
+ * (Anlass, Wetter, Wunsch), daraus zwei Looks im Lookbook-Stil; "Zwei weitere Looks" hängt
+ * neue an, die sich von den gezeigten unterscheiden. Jeder Look lässt sich speichern oder anprobieren.
+ */
 export default function OutfitGenerator({
   meta,
   onItemClick,
@@ -10,7 +35,7 @@ export default function OutfitGenerator({
   onAccessoryClick,
   onFragranceClick,
   onExport,
-  useAiImages = false,
+  useAiImages = true,
 }) {
   const [occasion, setOccasion] = useState("");
   const [weather, setWeather] = useState("");
@@ -19,269 +44,207 @@ export default function OutfitGenerator({
   const [outfits, setOutfits] = useState(null);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [moreError, setMoreError] = useState("");
+  const firstNewRef = useRef(null);
+  const [firstNew, setFirstNew] = useState(null);
 
   async function generate() {
     setLoading(true);
     setError("");
     setOutfits(null);
     try {
-      const result = await api.generateOutfits({ occasion, weather, note, count: 5 });
+      const result = await api.generateOutfits({ occasion, weather, note, count: BATCH });
       setOutfits(result.outfits || []);
-      setExpanded(true);
+      setFirstNew(null);
     } catch (err) {
-      setError(err.message || "Outfit-Generierung fehlgeschlagen.");
+      setError(err.message || "Der Stylist konnte gerade keine Looks zusammenstellen.");
     } finally {
       setLoading(false);
     }
   }
 
-  function reset() {
-    setOutfits(null);
-    setExpanded(false);
-    setError("");
-    setWeather("");
+  // Zwei weitere Looks, die sich von den gezeigten unterscheiden; sie hängen sich unten an.
+  async function loadMore() {
+    setMoreLoading(true);
+    setMoreError("");
+    try {
+      const avoid = outfits.map((o) => o.items.map((it) => it.id));
+      const result = await api.generateOutfits({ occasion, weather, note, count: BATCH, avoid });
+      const added = result.outfits || [];
+      if (!added.length) setMoreError("Der Stylist findet gerade keine weiteren Looks.");
+      setFirstNew(outfits.length);
+      setOutfits((prev) => [...prev, ...added]);
+    } catch (err) {
+      setMoreError(err.message || "Weitere Looks konnten nicht zusammengestellt werden.");
+    } finally {
+      setMoreLoading(false);
+    }
   }
 
-// Wetter-Optionen: bewusst kurz und bildlich statt meteorologisch korrekt.
-// Der Nutzer soll schnell tippen, nicht einen Wetterbericht eingeben.
-const WEATHER_OPTIONS = [
-  { value: "heiß (über 28°C)",    icon: "🌡️" },
-  { value: "warm und sonnig",      icon: "☀️" },
-  { value: "angenehm (ca. 18°C)", icon: "🌤️" },
-  { value: "kühl (unter 15°C)",   icon: "🌥️" },
-  { value: "kalt (unter 5°C)",    icon: "🧊" },
-  { value: "regnerisch",          icon: "🌧️" },
-  { value: "windig",              icon: "💨" },
-  { value: "Schnee",              icon: "❄️" },
-];
+  // Den ersten neuen Look ins Bild holen, sobald er da ist
+  useEffect(() => {
+    if (firstNew != null) firstNewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [firstNew]);
+
+  function reset() {
+    setOutfits(null);
+    setError("");
+  }
 
   return (
-    <div className="mb-8">
-      {!expanded && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-clay-500 to-clay-600 rounded-2xl p-5 text-white shadow-lg"
-        >
-          <div className="flex items-center gap-3 mb-3">
-            <span className="text-3xl">✨</span>
-            <div>
-              <h3 className="font-semibold text-lg">Outfit-Generator</h3>
-              <p className="text-sm text-white/80">
-                Lass die KI 5 komplette Outfits für dich zusammenstellen
-              </p>
-            </div>
-          </div>
-          <button
+    <div className="mb-6">
+      <AnimatePresence mode="wait" initial={false}>
+        {!expanded && (
+          <motion.button
+            key="card"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
             onClick={() => setExpanded(true)}
-            className="w-full bg-white text-clay-600 font-medium rounded-xl py-2.5 hover:bg-white/95 transition"
+            className="flex w-full items-center gap-4 rounded-[22px] bg-ink-900 px-5 py-4 text-left text-paper"
           >
-            Jetzt ausprobieren
-          </button>
-        </motion.div>
-      )}
+            <span className="min-w-0 flex-1">
+              <span className="label-caps block text-paper/55">Dein Stylist</span>
+              <span className="mt-1 block font-display text-[25px] font-semibold leading-tight">Was ziehe ich heute an?</span>
+              <span className="mt-1 block text-[13px] leading-snug text-paper/65">Zwei komplette Looks aus deiner Garderobe, mit Uhr und Duft.</span>
+            </span>
+            <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-paper text-ink-900"><ArrowRight size={18} /></span>
+          </motion.button>
+        )}
 
-      {expanded && !outfits && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-2xl p-5 shadow-soft space-y-4"
-        >
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-semibold text-lg text-ink-900">✨ Outfit-Generator</h3>
-            <button
-              onClick={() => setExpanded(false)}
-              className="text-ink-700/50 hover:text-ink-900 text-2xl leading-none"
-            >
-              ×
-            </button>
-          </div>
-
-          <p className="text-sm text-ink-700/70">
-            Gib einen Anlass ein und lass die KI 5 verschiedene Outfits aus deiner Garderobe zusammenstellen.
-          </p>
-
-          <SelectField
-            label="Anlass"
-            value={occasion}
-            onChange={setOccasion}
-            options={meta.occasions}
-          />
-
-          {/* Wetter-Chips – optional, ein Tap genügt */}
-          <div className="block">
-            <div className="flex items-baseline justify-between mb-1.5">
-              <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-                Wetter
-              </span>
-              <span className="text-xs text-ink-700/40">optional</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {WEATHER_OPTIONS.map((w) => {
-                const active = weather === w.value;
-                return (
-                  <button
-                    key={w.value}
-                    type="button"
-                    onClick={() => setWeather(active ? "" : w.value)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition flex items-center gap-1 ${
-                      active
-                        ? "bg-clay-500 text-white"
-                        : "bg-sand-100 text-ink-700/70 hover:bg-sand-200"
-                    }`}
-                  >
-                    <span>{w.icon}</span>
-                    <span>{w.value}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <TextField
-            label="Zusatzwunsch (optional)"
-            value={note}
-            onChange={setNote}
-            placeholder="z.B. etwas wärmer, elegant, sportlich..."
-          />
-
-          {error && (
-            <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-3 py-2">
-              {error}
-            </div>
-          )}
-
-          <button
-            onClick={generate}
-            disabled={loading}
-            className="w-full rounded-xl bg-clay-500 text-white font-medium py-3 hover:bg-clay-600 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
+        {expanded && !outfits && (
+          <motion.section
+            key="form"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="rounded-[24px] border border-hairline bg-[#fbfaf7] p-5"
           >
-            {loading ? (
-              <>
-                <motion.span
-                  className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full"
-                  animate={{ rotate: 360 }}
-                  transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-                />
-                KI generiert Outfits...
-              </>
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="label-caps text-muted">Dein Stylist</p>
+                <h3 className="mt-1 font-display text-[26px] font-semibold leading-tight text-ink-900">Was ziehe ich heute an?</h3>
+              </div>
+              <button onClick={() => setExpanded(false)} disabled={loading} aria-label="Schließen" className="-mr-2 -mt-1 flex h-10 w-10 items-center justify-center rounded-full text-ink-900 hover:bg-linen disabled:opacity-40"><X size={19} /></button>
+            </div>
+
+            <div className="mt-5 space-y-5">
+              <div className="grid grid-cols-2 gap-x-5">
+                <Picker label="Anlass" value={occasion} onChange={setOccasion} options={meta.occasions} placeholder="Egal" emptyLabel="Egal" />
+                <Picker label="Wetter" value={weather} onChange={setWeather} options={WEATHER} placeholder="Egal" emptyLabel="Egal" />
+              </div>
+              <TextField label="Wunsch" value={note} onChange={setNote} placeholder="z. B. etwas wärmer, eher dezent" />
+
+              {error && <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
+
+              {loading ? <Working /> : (
+                <button onClick={generate} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper">
+                  <Sparkles size={17} /> Zwei Looks zusammenstellen
+                </button>
+              )}
+            </div>
+          </motion.section>
+        )}
+
+        {expanded && outfits && (
+          <motion.section key="results" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <div className="mb-5 flex items-end justify-between gap-3 border-b border-hairline pb-3">
+              <div className="min-w-0">
+                <p className="label-caps text-muted">Dein Stylist</p>
+                <h3 className="mt-1 font-display text-[28px] font-semibold leading-tight text-ink-900">
+                  {outfits.length ? `${outfits.length} Looks` : "Keine Looks"}{occasion ? ` für ${occasion}` : " für heute"}
+                </h3>
+                {weather && <p className="mt-0.5 text-[13px] text-muted">{weather}</p>}
+              </div>
+              <div className="flex flex-shrink-0 items-center gap-1">
+                <button onClick={reset} className="flex h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-ink-900 hover:bg-linen"><RotateCcw size={14} />Neu</button>
+                <button onClick={() => { reset(); setExpanded(false); }} aria-label="Schließen" className="flex h-10 w-10 items-center justify-center rounded-full text-ink-900 hover:bg-linen"><X size={18} /></button>
+              </div>
+            </div>
+
+            {outfits.length === 0 ? (
+              <p className="py-6 text-center text-[14px] leading-relaxed text-muted">
+                Für diesen Anlass fand der Stylist keine stimmige Kombination. Vielleicht fehlen noch ein paar Teile?
+              </p>
             ) : (
-              "✨ 5 Outfits generieren"
+              <div className="space-y-12">
+                {outfits.map((outfit, idx) => (
+                  <SuggestedLook
+                    key={idx}
+                    lookRef={idx === firstNew ? firstNewRef : undefined}
+                    delay={(idx - (firstNew ?? 0)) * 0.12}
+                    outfit={outfit}
+                    idx={idx}
+                    meta={meta}
+                    occasion={occasion}
+                    useAiImages={useAiImages}
+                    onItemClick={onItemClick}
+                    onWatchClick={onWatchClick}
+                    onAccessoryClick={onAccessoryClick}
+                    onFragranceClick={onFragranceClick}
+                    onExport={onExport}
+                  />
+                ))}
+
+                {/* Nachschub: zwei weitere Looks */}
+                <div className="border-t border-hairline pt-6">
+                  {moreError && <p className="mb-3 text-center text-[13px] text-clay-600">{moreError}</p>}
+                  {moreLoading ? <Working /> : (
+                    <button onClick={loadMore} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink-900 text-[15px] font-medium text-ink-900 hover:bg-linen">
+                      <Plus size={17} /> Zwei weitere Looks
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
-          </button>
-        </motion.div>
-      )}
-
-      {outfits && outfits.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-2xl p-5 shadow-soft space-y-5"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-lg text-ink-900">
-              Deine Outfits für {occasion || "heute"}
-              {weather ? ` · ${weather.split("(")[0].trim()}` : ""}
-            </h3>
-            <button
-              onClick={reset}
-              className="text-sm text-ink-700/60 hover:text-ink-900 transition"
-            >
-              Neue Outfits
-            </button>
-          </div>
-
-          <div className="space-y-6">
-            {outfits.map((outfit, idx) => (
-              <OutfitCard
-                key={idx}
-                outfit={outfit}
-                idx={idx}
-                occasion={occasion}
-                onItemClick={onItemClick}
-                onWatchClick={onWatchClick}
-                onAccessoryClick={onAccessoryClick}
-                onFragranceClick={onFragranceClick}
-                useAiImages={useAiImages}
-                onExport={onExport}
-              />
-            ))}
-          </div>
-        </motion.div>
-      )}
-
-      {outfits && outfits.length === 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-2xl p-5 shadow-soft text-center"
-        >
-          <p className="text-ink-700/60 mb-4">
-            Die KI konnte keine passenden Outfits aus deiner Garderobe zusammenstellen.
-            Vielleicht fehlen noch ein paar Teile?
-          </p>
-          <button
-            onClick={reset}
-            className="text-sm text-clay-600 hover:underline"
-          >
-            Nochmal versuchen
-          </button>
-        </motion.div>
-      )}
+          </motion.section>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-// Vorschau-URL eines Vorschlags. In Outfit-Vorschlägen wird das KI-inszenierte
-// Bild bevorzugt: einheitliche Studiofotos lassen eine Kombination als Ganzes
-// erkennen, gemischte Handyaufnahmen wirken unruhig.
-function suggestionThumb(entry, useAiImages) {
-  if (useAiImages && entry.has_ai_image) {
-    return entry.ai_thumbnail_url || entry.ai_image_url;
-  }
-  return entry.thumbnail_url || entry.image_url;
+/** Feiner Ladestrich und ein Satz, was der Stylist gerade tut. */
+function Working() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setStep((s) => (s + 1) % WORKING.length), 4500);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className="py-2">
+      <div className="relative h-px w-full overflow-hidden bg-hairline">
+        <motion.span className="absolute inset-y-0 w-1/3 bg-ink-900" animate={{ x: ["-100%", "300%"] }} transition={{ repeat: Infinity, duration: 1.4, ease: "easeInOut" }} />
+      </div>
+      <AnimatePresence mode="wait">
+        <motion.p key={step} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} className="mt-3 text-center font-display text-[18px] italic text-ink-700">
+          {WORKING[step]}
+        </motion.p>
+      </AnimatePresence>
+      <p className="mt-1 text-center text-[12px] text-muted">Das dauert meist 20 bis 40 Sekunden.</p>
+    </div>
+  );
 }
 
-// Uhr oder Duft als Zeile unter dem Outfit
-function ExtraRow({ label, icon, entry, onClick, useAiImages }) {
+/** Uhr, Duft oder Accessoire zum Look – mit der kurzen Begründung des Stylisten. */
+function ExtraLine({ label, Icon, entry, onClick, useAiImages }) {
   if (!entry) return null;
+  const name = [entry.brand, entry.name].filter(Boolean).join(" ").replace(/^(.+) \1/, "$1");
   return (
-    <button
-      onClick={() => onClick?.(entry.watch_id ?? entry.fragrance_id)}
-      className="w-full flex items-center gap-3 text-left rounded-xl bg-sand-50 p-2.5 hover:bg-sand-100 transition"
-    >
-      <img
-        src={suggestionThumb(entry, useAiImages)}
-        alt={entry.name}
-        className="w-12 h-12 rounded-lg object-cover flex-shrink-0 bg-white"
-      />
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-medium uppercase tracking-wide text-ink-700/40">
-          {icon} {label}
-        </p>
-        <p className="text-sm font-medium text-ink-900 truncate">
-          {entry.brand ? `${entry.brand} ${entry.name}` : entry.name}
-        </p>
-        {entry.reason && (
-          <p className="text-xs text-ink-700/60 leading-snug mt-0.5">{entry.reason}</p>
-        )}
-      </div>
+    <button onClick={() => onClick?.(entry.watch_id ?? entry.fragrance_id ?? entry.accessory_id)} className="flex w-full items-start gap-3 py-2.5 text-left">
+      <img src={pickThumb(entry, useAiImages)} alt="" className="h-11 w-11 flex-shrink-0 rounded-xl bg-[#efede8] object-contain" />
+      <span className="min-w-0 flex-1">
+        <span className="label-caps flex items-center gap-1 text-muted"><Icon size={11} />{label}</span>
+        <span className="block truncate text-[15px] text-ink-900">{name}</span>
+        {entry.reason && <span className="mt-0.5 block text-[13px] leading-snug text-muted">{entry.reason}</span>}
+      </span>
     </button>
   );
 }
 
-// Einzelnes Outfit mit optionaler KI-Anprobe
-function OutfitCard({
-  outfit,
-  idx,
-  occasion,
-  onItemClick,
-  onWatchClick,
-  onAccessoryClick,
-  onFragranceClick,
-  useAiImages,
-  onExport,
-}) {
+/** Ein Vorschlag im Lookbook-Stil, speicherbar und anprobierbar. */
+function SuggestedLook({ outfit, idx, delay = 0, lookRef, meta, occasion, useAiImages, onItemClick, onWatchClick, onAccessoryClick, onFragranceClick, onExport }) {
   const [tryon, setTryon] = useState(null); // { base64, mime }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -290,8 +253,7 @@ function OutfitCard({
     setBusy(true);
     setErr("");
     try {
-      const ids = outfit.items.map((it) => it.id);
-      const res = await api.outfitTryon(ids, occasion);
+      const res = await api.outfitTryon(outfit.items.map((it) => it.id), occasion);
       setTryon({ base64: res.image_base64, mime: res.image_mime });
     } catch (e) {
       setErr(e.message || "Anprobe fehlgeschlagen.");
@@ -301,129 +263,53 @@ function OutfitCard({
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: idx * 0.1 }}
-      className="border border-sand-200 rounded-2xl p-4 space-y-3"
-    >
-      <div>
-        <h4 className="font-semibold text-ink-900">{outfit.title}</h4>
-        <p className="text-sm text-ink-700/70 mt-1">{outfit.why}</p>
-      </div>
+    <motion.article ref={lookRef} className="scroll-mt-32" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.max(0, delay), duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
+      <PinnedPhoto
+        src={tryon ? `data:${tryon.mime};base64,${tryon.base64}` : null}
+        loading={busy}
+        caption={outfit.title}
+        tilt={idx % 2 ? 2 : -2}
+      />
+      <FlatLay pieces={layerSort(outfit.items, meta?.category_groups)} useAiImages={useAiImages} onPieceClick={(piece) => onItemClick?.(piece.id)} />
 
-      {/* KI-Anprobe */}
-      <AnimatePresence>
-        {tryon && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="relative rounded-2xl overflow-hidden"
-          >
-            <img
-              src={`data:${tryon.mime};base64,${tryon.base64}`}
-              alt="KI-Anprobe"
-              className="w-full object-cover"
-            />
-            <span className="absolute top-2 left-2 bg-clay-500/90 text-white text-[10px] font-medium rounded-full px-2 py-0.5 backdrop-blur-md">
-              ✨ KI-Anprobe
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <p className="label-caps mt-4 text-muted">Look {idx + 1}</p>
+      <h4 className="mt-1 font-display text-[26px] font-semibold leading-[1.1] text-ink-900">{outfit.title}</h4>
+      {outfit.why && <p className="mt-2 font-display text-[17px] italic leading-snug text-ink-700">{outfit.why}</p>}
 
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
-        {outfit.items.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => onItemClick?.(item.id)}
-            className="group text-center"
-          >
-            <div className="aspect-square rounded-xl overflow-hidden bg-sand-50 shadow-sm">
-              <img
-                src={suggestionThumb(item, useAiImages)}
-                alt={item.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-              />
-            </div>
-            <span className="mt-1.5 block text-xs text-ink-700/60 truncate">
-              {item.category}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* Uhr, Accessoire und Duft zum Look */}
       {(outfit.watch || outfit.accessory || outfit.fragrance) && (
-        <div className="space-y-2">
-          <ExtraRow
-            label="Passende Uhr"
-            icon="⌚"
-            entry={outfit.watch}
-            onClick={onWatchClick}
-            useAiImages={useAiImages}
-          />
-          <ExtraRow
-            label="Passendes Accessoire"
-            icon="💎"
-            entry={outfit.accessory}
-            onClick={onAccessoryClick}
-            useAiImages={useAiImages}
-          />
-          <ExtraRow
-            label="Passender Duft"
-            icon="🧴"
-            entry={outfit.fragrance}
-            onClick={onFragranceClick}
-            useAiImages={useAiImages}
-          />
+        <div className="mt-3 divide-y divide-hairline border-y border-hairline">
+          <ExtraLine label="Uhr" Icon={Watch} entry={outfit.watch} onClick={onWatchClick} useAiImages={useAiImages} />
+          <ExtraLine label="Accessoire" Icon={Gem} entry={outfit.accessory} onClick={onAccessoryClick} useAiImages={useAiImages} />
+          <ExtraLine label="Duft" Icon={Droplets} entry={outfit.fragrance} onClick={onFragranceClick} useAiImages={useAiImages} />
         </div>
       )}
 
-      {err && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-xs px-3 py-2">{err}</div>
-      )}
+      {err && <p className="mt-3 rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{err}</p>}
 
-      {/* Export als gespeichertes Outfit */}
-      {onExport && (
-        <button
-          onClick={() => onExport({
-            item_ids: outfit.items.map((it) => it.id),
-            watch_id: outfit.watch?.watch_id ?? null,
-            fragrance_id: outfit.fragrance?.fragrance_id ?? null,
-            accessory_id: outfit.accessory?.accessory_id ?? null,
-            occasion,
-            title: outfit.title,
-            why: outfit.why,
-          })}
-          className="w-full flex items-center justify-center gap-2 rounded-xl border border-sand-200 bg-sand-50 text-ink-700/70 text-sm font-medium py-2.5 hover:bg-sand-100 transition"
-        >
-          🔖 Als Outfit speichern
-        </button>
-      )}
-
-      {/* Anprobe-Button (kostet ~3-4 Cent, daher nur auf Klick) */}
-      <button
-        onClick={showTryon}
-        disabled={busy}
-        className="w-full flex items-center justify-center gap-2 rounded-xl border border-clay-400 bg-clay-500/5 text-clay-600 text-sm font-medium py-2.5 hover:bg-clay-500/10 transition disabled:opacity-60"
-      >
-        {busy ? (
-          <>
-            <motion.span
-              className="inline-block w-4 h-4 border-2 border-clay-500 border-t-transparent rounded-full"
-              animate={{ rotate: 360 }}
-              transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-            />
-            Anprobe wird erstellt …
-          </>
-        ) : tryon ? (
-          "🔄 Neue Anprobe generieren"
-        ) : (
-          "✨ Anprobe zeigen (KI-Bild)"
+      <div className="mt-4 flex gap-2">
+        {onExport && (
+          <button
+            onClick={() => onExport({
+              item_ids: outfit.items.map((it) => it.id),
+              watch_id: outfit.watch?.watch_id ?? null,
+              fragrance_id: outfit.fragrance?.fragrance_id ?? null,
+              accessory_id: outfit.accessory?.accessory_id ?? null,
+              occasion,
+              title: outfit.title,
+              why: outfit.why,
+              // Eine schon gemachte Anprobe wird mit dem Look gespeichert
+              tryon,
+            })}
+            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-ink-900 text-[14px] font-medium text-paper"
+          >
+            <Bookmark size={15} /> Als Look speichern
+          </button>
         )}
-      </button>
-    </motion.div>
+        {/* Die Anprobe kostet ein KI-Bild, deshalb nur auf Wunsch */}
+        <button onClick={showTryon} disabled={busy} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-ink-900 text-[14px] font-medium text-ink-900 disabled:opacity-60">
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}{tryon ? "Neue Anprobe" : "Anprobe"}
+        </button>
+      </div>
+    </motion.article>
   );
 }

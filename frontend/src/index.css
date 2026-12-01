@@ -14,7 +14,7 @@ body,
 
 body {
   margin: 0;
-  background-color: #faf8f5;
+  background-color: #f7f4ef;
   color: #1c1916;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -28,4 +28,27 @@ body {
 ::-webkit-scrollbar-thumb {
   background: #e7dccd;
   border-radius: 999px;
+}
+
+/* ── Boutique ─────────────────────────────────────────────
+   Namen und Überschriften in der Serifenschrift, Marken und Kategorien
+   wie auf einem Etikett, Zahlen bleiben in Inter. */
+.font-display {
+  font-feature-settings: "lnum" 1, "pnum" 1;
+  letter-spacing: -0.005em;
+}
+.label-caps {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+/* Die Kleiderstange: frei horizontal wischen (ohne Einrasten), ohne sichtbare Scrollleiste. */
+.rail {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.rail::-webkit-scrollbar {
+  display: none;
 }

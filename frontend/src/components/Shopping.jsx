@@ -1,40 +1,122 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRight, ArrowUp, Check, ImagePlus, Minus, RotateCcw, Ruler, Sparkles, X } from "lucide-react";
 import { api } from "../api";
+import DepartmentTabs from "./boutique/DepartmentTabs";
+import Picker from "./boutique/Picker";
+import ScoreRing from "./boutique/ScoreRing";
+import { pickThumb } from "./boutique/GarmentCard";
 
-const MODE = { SUGGEST: "suggest", FITCHECK: "fitcheck" };
+// Shopping als Personal Shopper: "Was fehlt mir?" schreibt eine Einkaufsliste aus der eigenen
+// Garderobe heraus, "Passt das zu mir?" prüft ein Teil aus einem Online-Shop, bevor man kauft.
 
-function Spinner({ className = "w-4 h-4 border-clay-500" }) {
+const VIEWS = [
+  { id: "suggest", label: "Was fehlt mir?" },
+  { id: "fitcheck", label: "Passt das zu mir?" },
+];
+
+// Anzeige im Auswahlfeld → Wert fürs Backend
+const DOMAINS = { Kleidung: "Kleidung", Uhren: "Uhr", Accessoires: "Accessoire", Düfte: "Duft" };
+const DOMAIN_LABEL = { Kleidung: "Kleidung", Uhr: "Uhr", Accessoire: "Accessoire", Duft: "Duft" };
+
+const SUGGEST_WORKING = [
+  "Er geht deinen Schrank durch …",
+  "Er sucht, was Looks verbinden würde …",
+  "Er prüft Farben, Anlässe und Jahreszeiten …",
+  "Er schreibt die Einkaufsliste …",
+];
+const FIT_WORKING = [
+  "Er liest die Produktbeschreibung …",
+  "Er hält das Teil gegen deinen Schrank …",
+  "Er prüft Größe und Maße …",
+  "Er wägt ab …",
+];
+
+function Working({ lines }) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setStep((s) => (s + 1) % lines.length), 3500);
+    return () => clearInterval(timer);
+  }, [lines.length]);
   return (
-    <motion.span
-      className={`inline-block border-2 border-t-transparent rounded-full ${className}`}
-      animate={{ rotate: 360 }}
-      transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-    />
+    <div className="py-3">
+      <div className="relative h-px w-full overflow-hidden bg-hairline">
+        <motion.span className="absolute inset-y-0 w-1/3 bg-ink-900" animate={{ x: ["-100%", "300%"] }} transition={{ repeat: Infinity, duration: 1.4, ease: "easeInOut" }} />
+      </div>
+      <AnimatePresence mode="wait">
+        <motion.p key={step} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} className="mt-3 text-center font-display text-[18px] italic text-ink-700">
+          {lines[step]}
+        </motion.p>
+      </AnimatePresence>
+      <p className="mt-1 text-center text-[12.5px] text-muted">Das dauert meist 20 bis 40 Sekunden.</p>
+    </div>
   );
 }
 
-/* ─────────────── Vorschläge ─────────────── */
-// Auf welche Sammlung sich die Vorschläge beziehen sollen
-const DOMAINS = [
-  { id: "", label: "Alles" },
-  { id: "Kleidung", label: "👕 Kleidung" },
-  { id: "Uhr", label: "⌚ Uhren" },
-  { id: "Accessoire", label: "💎 Accessoires" },
-  { id: "Duft", label: "🧴 Düfte" },
-];
+function ErrorNote({ text }) {
+  if (!text) return null;
+  return <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13.5px] text-clay-600">{text}</p>;
+}
 
-const DOMAIN_BADGE = {
-  Kleidung: "👕",
-  Uhr: "⌚",
-  Accessoire: "💎",
-  Duft: "🧴",
-};
+/**
+ * Findet zu den Namen, die die KI nennt, die echten Teile aus der Sammlung – damit "Passt zu"
+ * Bilder zeigt statt nur Text. Was sich nicht zuordnen lässt, bleibt als Text stehen.
+ */
+function useCollectionLookup(collections) {
+  return useMemo(() => {
+    const all = [
+      ...collections.items.map((e) => ({ kind: "item", entry: e })),
+      ...collections.watches.map((e) => ({ kind: "watch", entry: e })),
+      ...collections.accessories.map((e) => ({ kind: "accessory", entry: e })),
+      ...collections.fragrances.map((e) => ({ kind: "fragrance", entry: e })),
+    ].filter((x) => x.entry.name);
+    const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+    return (name) => {
+      const n = norm(name);
+      if (!n) return null;
+      return all.find((x) => norm(x.entry.name) === n)
+        || all.find((x) => n.includes(norm(x.entry.name)) || norm(x.entry.name).includes(n))
+        || null;
+    };
+  }, [collections]);
+}
 
-function Suggest() {
+/** "Passt zu": die passenden eigenen Teile als kleine Bilder, antippbar. */
+function Matches({ names, lookup, useAiImages, onOpen, title = "Passt zu" }) {
+  if (!names?.length) return null;
+  const found = names.map((name) => ({ name, match: lookup(name) }));
+  const pictured = found.filter((f) => f.match);
+  const textOnly = found.filter((f) => !f.match).map((f) => f.name);
+  return (
+    <div>
+      <p className="label-caps text-muted">{title}</p>
+      {pictured.length > 0 && (
+        <div className="rail -mx-5 mt-2 flex gap-2.5 overflow-x-auto px-5">
+          {pictured.map(({ name, match }) => (
+            <button key={name} onClick={() => onOpen?.(match.kind, match.entry)} className="w-[76px] flex-shrink-0 text-left">
+              <span className="block aspect-square overflow-hidden rounded-[14px] bg-[#efede8]">
+                <img src={pickThumb(match.entry, useAiImages)} alt="" className="h-full w-full object-contain" loading="lazy" />
+              </span>
+              <span className="mt-1 line-clamp-2 break-words text-[11.5px] leading-tight text-ink-800">{match.entry.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {textOnly.length > 0 && <p className="mt-1.5 text-[13.5px] text-ink-800">{textOnly.join(" · ")}</p>}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════
+//  Was fehlt mir?
+// ══════════════════════════════════════════════════════════════
+
+function Suggest({ lookup, useAiImages, onOpen }) {
   const [domain, setDomain] = useState("");
   const [direction, setDirection] = useState("");
+  const [followUp, setFollowUp] = useState("");
   const [history, setHistory] = useState([]);
+  const [asked, setAsked] = useState([]); // die eigenen Wünsche, als Spur über der Liste
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -43,155 +125,136 @@ function Suggest() {
     setLoading(true);
     setError("");
     try {
-      const res = await api.shoppingSuggest({ direction: text, history, domain });
+      const res = await api.shoppingSuggest({ direction: text, history, domain: DOMAINS[domain] || "" });
       setResult(res);
       setHistory((h) => [
         ...h,
         { role: "user", content: text || "Was fehlt meiner Garderobe?" },
-        {
-          role: "assistant",
-          content:
-            (res.intro ? res.intro + " " : "") +
-            res.suggestions.map((s) => s.title).join(", "),
-        },
+        { role: "assistant", content: (res.intro ? res.intro + " " : "") + res.suggestions.map((s) => s.title).join(", ") },
       ]);
-      setDirection("");
+      if (text) setAsked((a) => [...a, text]);
+      setFollowUp("");
     } catch (err) {
-      setError(err.message || "Vorschläge fehlgeschlagen.");
+      setError(err.message || "Die Vorschläge haben gerade nicht geklappt.");
     } finally {
       setLoading(false);
     }
   }
 
-  return (
-    <div className="space-y-5">
-      {/* Sammlungs-Filter */}
-      <div className="flex flex-wrap gap-1.5">
-        {DOMAINS.map((d) => (
-          <button
-            key={d.id}
-            onClick={() => setDomain(d.id)}
-            className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-              domain === d.id
-                ? "bg-clay-500 text-white"
-                : "bg-sand-100 text-ink-700/70 hover:bg-sand-200"
-            }`}
-          >
-            {d.label}
+  function restart() {
+    setResult(null);
+    setHistory([]);
+    setAsked([]);
+    setError("");
+    setFollowUp("");
+  }
+
+  if (!result) {
+    return (
+      <motion.div key="suggest-form" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+        <p className="font-display text-[19px] italic leading-snug text-ink-700">
+          Dein Personal Shopper sieht sich alles an, was du hast, und schreibt dir auf, was wirklich fehlt – mit Begründung und womit du es trägst.
+        </p>
+        <div className="grid grid-cols-2 gap-x-5">
+          <Picker label="Für" value={domain} onChange={setDomain} options={Object.keys(DOMAINS)} placeholder="Alles" emptyLabel="Alles" />
+          <label className="block">
+            <span className="label-caps block text-muted">Richtung</span>
+            <input
+              value={direction}
+              onChange={(e) => setDirection(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !loading) run(direction.trim()); }}
+              placeholder="z. B. Sommer, Büro"
+              className="mt-1 w-full border-b border-ink-900/25 bg-transparent py-2.5 text-[16px] text-ink-900 outline-none placeholder:text-muted/60 focus:border-ink-900"
+            />
+          </label>
+        </div>
+        <ErrorNote text={error} />
+        {loading ? <Working lines={SUGGEST_WORKING} /> : (
+          <button onClick={() => run(direction.trim())} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper">
+            <Sparkles size={17} /> Einkaufsliste schreiben
           </button>
-        ))}
+        )}
+      </motion.div>
+    );
+  }
+
+  return (
+    <motion.div key="suggest-result" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-7">
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="min-w-0">
+          <p className="label-caps text-muted">Deine Einkaufsliste{domain ? ` · ${domain}` : ""}</p>
+          {asked.length > 0 && <p className="mt-1 truncate text-[13px] text-muted">Gewünscht: {asked.join(" → ")}</p>}
+        </div>
+        <button onClick={restart} className="flex flex-shrink-0 items-center gap-1.5 text-[13px] font-medium text-ink-900"><RotateCcw size={14} />Von vorn</button>
       </div>
 
-      {/* Chat-Verlauf */}
-      {history.length > 0 && (
-        <div className="space-y-2">
-          {history.map((m, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              className={`text-sm rounded-2xl px-4 py-2.5 max-w-[85%] ${
-                m.role === "user"
-                  ? "bg-clay-500 text-white ml-auto"
-                  : "bg-white text-ink-800 shadow-soft"
-              }`}
-            >
-              {m.content}
-            </motion.div>
-          ))}
+      {result.intro && <p className="font-display text-[20px] italic leading-snug text-ink-800">{result.intro}</p>}
+
+      <ol className="divide-y divide-hairline border-y border-hairline">
+        {result.suggestions.map((s, i) => (
+          <motion.li
+            key={`${s.title}-${i}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.08, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="py-6"
+          >
+            <div className="flex gap-4">
+              <span className="w-7 flex-shrink-0 pt-1.5 text-[12px] font-semibold tabular-nums text-muted">{String(i + 1).padStart(2, "0")}</span>
+              <div className="min-w-0 flex-1 space-y-3">
+                <div>
+                  <p className="label-caps text-muted">{[DOMAIN_LABEL[s.domain] !== "Kleidung" && DOMAIN_LABEL[s.domain], s.category].filter(Boolean).join(" · ")}</p>
+                  <h3 className="mt-1 font-display text-[25px] font-semibold leading-tight text-ink-900">{s.title}</h3>
+                  {(s.color || s.material) && <p className="mt-1 text-[13.5px] text-muted">{[s.color, s.material].filter(Boolean).join(" · ")}</p>}
+                </div>
+                <p className="text-[15px] leading-relaxed text-ink-800">{s.reason}</p>
+                <Matches names={s.combines_with} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} />
+              </div>
+            </div>
+          </motion.li>
+        ))}
+      </ol>
+
+      <ErrorNote text={error} />
+
+      {/* Nachfragen, ohne von vorn anzufangen */}
+      {loading ? <Working lines={SUGGEST_WORKING} /> : (
+        <div>
+          <p className="label-caps text-muted">Nachfragen</p>
+          <div className="mt-1 flex items-center gap-2 border-b border-ink-900/25 focus-within:border-ink-900">
+            <input
+              value={followUp}
+              onChange={(e) => setFollowUp(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && followUp.trim()) run(followUp.trim()); }}
+              placeholder="z. B. eher fürs Büro, nur Schuhe, günstiger"
+              className="min-w-0 flex-1 bg-transparent py-2.5 text-[16px] text-ink-900 outline-none placeholder:text-muted/60"
+            />
+            <button onClick={() => run(followUp.trim())} disabled={!followUp.trim()} aria-label="Nachfragen" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-ink-900 text-paper disabled:opacity-25">
+              <ArrowUp size={17} />
+            </button>
+          </div>
+          <button onClick={() => run("")} className="mt-4 flex items-center gap-1.5 text-[13px] font-medium text-ink-900">
+            Andere Vorschläge <ArrowRight size={14} />
+          </button>
         </div>
       )}
-
-      {error && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">{error}</div>
-      )}
-
-      {/* Vorschläge */}
-      {result && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="space-y-3"
-        >
-          {result.intro && (
-            <div className="rounded-2xl bg-sand-100 p-4 text-sm text-ink-800 leading-relaxed">
-              {result.intro}
-            </div>
-          )}
-          {result.suggestions.map((s, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.06 }}
-              className="bg-white rounded-2xl shadow-soft p-4"
-            >
-              <div className="flex items-start justify-between gap-3 mb-2">
-                <h4 className="font-medium text-ink-900 leading-snug">{s.title}</h4>
-                <span className="shrink-0 text-xs bg-sand-100 text-ink-700 rounded-full px-2.5 py-1">
-                  {DOMAIN_BADGE[s.domain] ? `${DOMAIN_BADGE[s.domain]} ` : ""}
-                  {s.category}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {[s.color, s.material].filter(Boolean).map((t, j) => (
-                  <span key={j} className="text-xs text-ink-700/60">
-                    {t}
-                  </span>
-                ))}
-              </div>
-              <p className="text-sm text-ink-700/80 leading-relaxed">{s.reason}</p>
-              {s.combines_with?.length > 0 && (
-                <p className="mt-2 text-xs text-clay-600">
-                  Passt zu: {s.combines_with.join(", ")}
-                </p>
-              )}
-            </motion.div>
-          ))}
-        </motion.div>
-      )}
-
-      {/* Eingabe */}
-      <div className="space-y-2">
-        <input
-          type="text"
-          value={direction}
-          onChange={(e) => setDirection(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !loading) run(direction.trim());
-          }}
-          placeholder={
-            result
-              ? "Nachfragen, z.B. 'eher fürs Büro' oder 'nur Schuhe'"
-              : "Richtung (optional), z.B. 'Sommer, casual'"
-          }
-          className="w-full rounded-xl border border-sand-200 bg-white px-4 py-3 text-sm focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
-        />
-        <button
-          onClick={() => run(direction.trim())}
-          disabled={loading}
-          className="w-full rounded-xl bg-clay-500 text-white font-medium py-3 hover:bg-clay-600 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
-        >
-          {loading ? (
-            <>
-              <Spinner className="w-4 h-4 border-white" />
-              Analysiere deinen Bestand …
-            </>
-          ) : result ? (
-            "Neue Vorschläge"
-          ) : (
-            "✦ Vorschläge holen"
-          )}
-        </button>
-      </div>
-    </div>
+    </motion.div>
   );
 }
 
-/* ─────────────── Fit Check ─────────────── */
-function FitCheck() {
+// ══════════════════════════════════════════════════════════════
+//  Passt das zu mir?
+// ══════════════════════════════════════════════════════════════
+
+function verdictTone(score) {
+  if (score >= 70) return "Kauf es";
+  if (score >= 40) return "Überleg es dir";
+  return "Lass es liegen";
+}
+
+function FitCheck({ lookup, useAiImages, onOpen }) {
   const [text, setText] = useState("");
-  const [image, setImage] = useState(null); // {base64, mime, preview}
+  const [image, setImage] = useState(null); // { base64, mime, preview }
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -199,6 +262,7 @@ function FitCheck() {
 
   function handleFile(e) {
     const f = e.target.files?.[0];
+    e.target.value = "";
     if (!f) return;
     const reader = new FileReader();
     reader.onload = () => {
@@ -206,239 +270,151 @@ function FitCheck() {
       setImage({ base64, mime: f.type || "image/jpeg", preview: URL.createObjectURL(f) });
     };
     reader.readAsDataURL(f);
-    e.target.value = "";
   }
 
   async function run() {
     if (!text.trim()) {
-      setError("Bitte die Produktbeschreibung einfügen.");
+      setError("Füg zuerst die Produktbeschreibung aus dem Shop ein.");
       return;
     }
     setLoading(true);
     setError("");
     setResult(null);
     try {
-      const res = await api.fitCheck({
-        product_text: text,
-        image_base64: image?.base64 || "",
-        image_mime: image?.mime || "",
-      });
-      setResult(res);
+      setResult(await api.fitCheck({ product_text: text, image_base64: image?.base64 || "", image_mime: image?.mime || "" }));
     } catch (err) {
-      setError(err.message || "Fit-Check fehlgeschlagen.");
+      setError(err.message || "Die Prüfung hat gerade nicht geklappt.");
     } finally {
       setLoading(false);
     }
   }
 
-  const scoreColor =
-    result == null
-      ? ""
-      : result.score >= 70
-      ? "text-emerald-600"
-      : result.score >= 40
-      ? "text-amber-600"
-      : "text-clay-600";
+  function again() {
+    setResult(null);
+    setText("");
+    setImage(null);
+    setError("");
+  }
+
+  if (!result) {
+    return (
+      <motion.div key="fit-form" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+        <p className="font-display text-[19px] italic leading-snug text-ink-700">
+          Kopier die Beschreibung aus dem Shop hier hinein – gern mit Material, Maßtabelle und Größen. Vesti prüft, ob das Teil zu deinem Schrank und deinen Maßen passt.
+        </p>
+
+        <label className="block">
+          <span className="label-caps block text-muted">Produktbeschreibung</span>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={6}
+            placeholder="Name, Material, Maße, Größen, Beschreibung …"
+            className="mt-2 w-full resize-none rounded-[18px] border border-hairline bg-[#fbfaf7] px-4 py-3 text-[15px] leading-relaxed text-ink-900 outline-none transition placeholder:text-muted/60 focus:border-ink-900/40"
+          />
+        </label>
+
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="relative flex h-20 w-20 flex-shrink-0 items-center justify-center overflow-hidden rounded-[16px] border border-dashed border-ink-900/20 bg-[#efede8]/40 text-muted transition hover:border-ink-900/40 hover:text-ink-900"
+            aria-label={image ? "Produktbild ersetzen" : "Produktbild hinzufügen"}
+          >
+            {image ? <img src={image.preview} alt="Produkt" className="h-full w-full object-contain" /> : <ImagePlus size={20} strokeWidth={1.6} />}
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] font-medium text-ink-900">Produktbild <span className="font-normal text-muted">optional</span></p>
+            <p className="text-[12.5px] leading-snug text-muted">Ein Screenshot aus dem Shop hilft bei Farbe und Schnitt.</p>
+            {image && <button onClick={() => setImage(null)} className="mt-1 flex items-center gap-1 text-[12.5px] font-medium text-ink-900"><X size={13} />Entfernen</button>}
+          </div>
+        </div>
+        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+
+        <ErrorNote text={error} />
+        {loading ? <Working lines={FIT_WORKING} /> : (
+          <button onClick={run} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper">
+            <Sparkles size={17} /> Prüfen
+          </button>
+        )}
+      </motion.div>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-ink-700/70">
-        Kopiere die komplette Produktbeschreibung aus dem Shop (Uniqlo, YoungLA, Zalando …) hier
-        rein – gerne inklusive Material, Maßtabelle und Größenangaben.
-      </p>
-
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={7}
-        placeholder="Produktname, Material, Maße, Größenangaben, Beschreibung …"
-        className="w-full rounded-xl border border-sand-200 bg-white px-4 py-3 text-sm focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition resize-none"
-      />
-
-      {/* Optionales Bild */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => fileRef.current?.click()}
-          className="flex-1 rounded-xl border border-dashed border-sand-200 bg-white py-3 text-sm text-ink-700/60 hover:border-clay-400 hover:text-clay-500 transition"
-        >
-          {image ? "Bild ersetzen" : "📷 Produktbild hinzufügen (optional)"}
-        </button>
-        {image && (
-          <div className="relative shrink-0">
-            <img
-              src={image.preview}
-              alt="Produkt"
-              className="w-14 h-14 object-cover rounded-xl shadow-soft"
-            />
-            <button
-              onClick={() => setImage(null)}
-              aria-label="Bild entfernen"
-              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-ink-900 text-white text-xs leading-none"
-            >
-              ×
-            </button>
+    <motion.div key="fit-result" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-7">
+      {/* Das Urteil */}
+      <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="rounded-[24px] bg-ink-900 p-6 text-paper">
+        <div className="flex items-center gap-5">
+          {image && <img src={image.preview} alt="" className="h-20 w-20 flex-shrink-0 rounded-[14px] bg-paper object-contain" />}
+          <span className="rounded-full bg-paper p-1.5"><ScoreRing score={result.score} size={64} /></span>
+          <div className="min-w-0">
+            <p className="label-caps text-paper/55">Passt zu dir</p>
+            <p className="mt-0.5 font-display text-[26px] font-semibold leading-tight">{verdictTone(result.score)}</p>
           </div>
-        )}
-      </div>
-      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+        </div>
+        {result.verdict && <p className="mt-5 font-display text-[20px] leading-snug text-paper">{result.verdict}</p>}
+        {result.explanation && <p className="mt-2 text-[14.5px] leading-relaxed text-paper/75">{result.explanation}</p>}
+      </motion.section>
 
-      {error && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">{error}</div>
+      {(result.pros?.length > 0 || result.cons?.length > 0) && (
+        <div className="grid gap-6 sm:grid-cols-2">
+          {[
+            ["Spricht dafür", result.pros, Check],
+            ["Spricht dagegen", result.cons, Minus],
+          ].map(([title, list, Icon]) => list?.length > 0 && (
+            <div key={title}>
+              <p className="label-caps mb-2 border-b border-hairline pb-2 text-ink-900">{title}</p>
+              <ul className="space-y-2.5">
+                {list.map((p) => (
+                  <li key={p} className="flex gap-2.5 text-[14.5px] leading-relaxed text-ink-800">
+                    <Icon size={15} className="mt-1 flex-shrink-0 text-muted" />{p}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       )}
 
-      <button
-        onClick={run}
-        disabled={loading}
-        className="w-full rounded-xl bg-clay-500 text-white font-medium py-3 hover:bg-clay-600 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
-      >
-        {loading ? (
-          <>
-            <Spinner className="w-4 h-4 border-white" />
-            Prüfe gegen deine Garderobe …
-          </>
-        ) : (
-          "✦ Fit Check starten"
-        )}
+      {result.size_advice && (
+        <div className="flex gap-3 rounded-[18px] border border-hairline bg-[#fbfaf7] px-4 py-4">
+          <Ruler size={18} strokeWidth={1.6} className="mt-0.5 flex-shrink-0 text-ink-700" />
+          <div>
+            <p className="label-caps text-muted">Deine Größe</p>
+            <p className="mt-1 text-[14.5px] leading-relaxed text-ink-800">{result.size_advice}</p>
+          </div>
+        </div>
+      )}
+
+      <Matches names={result.combines_with} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} title="Trägst du mit" />
+
+      <button onClick={again} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink-900 text-[14px] font-medium text-ink-900">
+        <RotateCcw size={15} /> Anderes Teil prüfen
       </button>
-
-      {/* Ergebnis */}
-      <AnimatePresence>
-        {result && (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="space-y-4"
-          >
-            {/* Score */}
-            <div className="bg-white rounded-2xl shadow-soft p-5 text-center">
-              <div className={`text-5xl font-bold ${scoreColor}`}>
-                <motion.span
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.15 }}
-                >
-                  {result.score}%
-                </motion.span>
-              </div>
-              <p className="mt-1 text-sm font-medium text-ink-900">{result.verdict}</p>
-              <div className="mt-4 h-2 bg-sand-100 rounded-full overflow-hidden">
-                <motion.div
-                  className={`h-full ${
-                    result.score >= 70
-                      ? "bg-emerald-500"
-                      : result.score >= 40
-                      ? "bg-amber-500"
-                      : "bg-clay-500"
-                  }`}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${result.score}%` }}
-                  transition={{ duration: 0.7, ease: "easeOut" }}
-                />
-              </div>
-            </div>
-
-            {/* Begründung */}
-            <div className="bg-sand-100 rounded-2xl p-4 text-sm text-ink-800 leading-relaxed">
-              {result.explanation}
-            </div>
-
-            {/* Pro / Contra */}
-            {(result.pros?.length > 0 || result.cons?.length > 0) && (
-              <div className="grid sm:grid-cols-2 gap-3">
-                {result.pros?.length > 0 && (
-                  <div className="bg-white rounded-2xl shadow-soft p-4">
-                    <h4 className="text-xs font-semibold text-emerald-600 uppercase tracking-wide mb-2">
-                      Spricht dafür
-                    </h4>
-                    <ul className="space-y-1.5">
-                      {result.pros.map((p, i) => (
-                        <li key={i} className="text-sm text-ink-800 flex gap-2">
-                          <span className="text-emerald-600">+</span>
-                          {p}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {result.cons?.length > 0 && (
-                  <div className="bg-white rounded-2xl shadow-soft p-4">
-                    <h4 className="text-xs font-semibold text-clay-600 uppercase tracking-wide mb-2">
-                      Spricht dagegen
-                    </h4>
-                    <ul className="space-y-1.5">
-                      {result.cons.map((c, i) => (
-                        <li key={i} className="text-sm text-ink-800 flex gap-2">
-                          <span className="text-clay-600">−</span>
-                          {c}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Größe */}
-            {result.size_advice && (
-              <div className="bg-white rounded-2xl shadow-soft p-4">
-                <h4 className="text-xs font-semibold text-ink-900 uppercase tracking-wide mb-1.5">
-                  Größenempfehlung
-                </h4>
-                <p className="text-sm text-ink-800 leading-relaxed">{result.size_advice}</p>
-              </div>
-            )}
-
-            {/* Kombiniert mit */}
-            {result.combines_with?.length > 0 && (
-              <div className="bg-white rounded-2xl shadow-soft p-4">
-                <h4 className="text-xs font-semibold text-ink-900 uppercase tracking-wide mb-2">
-                  Kombinierbar mit
-                </h4>
-                <div className="flex flex-wrap gap-2">
-                  {result.combines_with.map((c, i) => (
-                    <span
-                      key={i}
-                      className="text-xs bg-sand-100 text-ink-700 rounded-full px-3 py-1"
-                    >
-                      {c}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    </motion.div>
   );
 }
 
-/* ─────────────── Wrapper ─────────────── */
-export default function Shopping() {
-  const [mode, setMode] = useState(MODE.SUGGEST);
+// ══════════════════════════════════════════════════════════════
+//  Seite
+// ══════════════════════════════════════════════════════════════
+
+export default function Shopping({ items = [], watches = [], fragrances = [], accessories = [], useAiImages = true, onOpen }) {
+  const [view, setView] = useState("suggest");
+  const lookup = useCollectionLookup({ items, watches, fragrances, accessories });
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-      {/* Umschalter */}
-      <div className="flex bg-sand-100 rounded-xl p-1 mb-5">
-        {[
-          [MODE.SUGGEST, "Vorschläge"],
-          [MODE.FITCHECK, "Fit Check"],
-        ].map(([m, label]) => (
-          <button
-            key={m}
-            onClick={() => setMode(m)}
-            className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${
-              mode === m ? "bg-white text-ink-900 shadow-sm" : "text-ink-700/60"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+    <div>
+      <header className="mb-5">
+        <p className="label-caps text-muted">Shopping</p>
+        <h2 className="mt-1 font-display text-[34px] font-semibold leading-none text-ink-900">Dein Personal Shopper</h2>
+      </header>
+      <div className="mb-6">
+        <DepartmentTabs kinds={VIEWS} kind={view} setKind={setView} counts={{}} />
       </div>
-
-      {mode === MODE.SUGGEST ? <Suggest /> : <FitCheck />}
-    </motion.div>
+      {/* Beide bleiben im Speicher: Wechseln verliert weder Liste noch Urteil */}
+      <div className={view === "suggest" ? "" : "hidden"}><Suggest lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} /></div>
+      <div className={view === "fitcheck" ? "" : "hidden"}><FitCheck lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} /></div>
+    </div>
   );
 }

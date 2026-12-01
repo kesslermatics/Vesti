@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { ChartPie, LogOut, MessageCircle, Plus, Search, Shirt, ShoppingBag, Sparkles, UserRound, X } from "lucide-react";
 import { api, auth } from "./api";
+import DepartmentTabs from "./components/boutique/DepartmentTabs";
+import Shelf from "./components/boutique/Shelf";
+import ImageSourceToggle from "./components/boutique/ImageSourceToggle";
+import SwipeArea from "./components/boutique/SwipeArea";
+import freshImages from "./components/boutique/freshImages";
 import AddItem from "./components/AddItem";
 import AddCollectionItem from "./components/AddCollectionItem";
 import ItemDetail from "./components/ItemDetail";
@@ -13,7 +19,7 @@ import Analytics from "./components/Analytics";
 import OutfitGenerator from "./components/OutfitGenerator";
 import Chat from "./components/Chat";
 import ErrorBoundary from "./components/ErrorBoundary";
-import SavedOutfits from "./components/SavedOutfits";
+import SavedOutfits, { OUTFIT_SAVED_EVENT } from "./components/SavedOutfits";
 import OutfitBuilder from "./components/OutfitBuilder";
 
 // Vier Haupteinträge in der Bottom-Bar. Die Sammlungen sind bewusst KEINE
@@ -28,11 +34,11 @@ const TAB = {
 };
 
 const TABS = [
-  { id: TAB.COLLECTION, label: "Sammlung", icon: "🧥" },
-  { id: TAB.OUTFITS,    label: "Outfits",  icon: "👔" },
-  { id: TAB.ANALYTICS,  label: "Analyse",  icon: "📊" },
-  { id: TAB.SHOPPING,   label: "Shopping", icon: "🛍️" },
-  { id: TAB.CHAT,       label: "Chat",     icon: "💬" },
+  { id: TAB.COLLECTION, label: "Sammlung", Icon: Shirt },
+  { id: TAB.OUTFITS,    label: "Outfits",  Icon: Sparkles },
+  { id: TAB.ANALYTICS,  label: "Analyse",  Icon: ChartPie },
+  { id: TAB.SHOPPING,   label: "Shopping", Icon: ShoppingBag },
+  { id: TAB.CHAT,       label: "Stylist",  Icon: MessageCircle },
 ];
 
 const KIND = {
@@ -43,10 +49,10 @@ const KIND = {
 };
 
 const KINDS = [
-  { id: KIND.CLOTHING,   label: "Kleidung",    icon: "👕" },
-  { id: KIND.WATCHES,    label: "Uhren",        icon: "⌚" },
-  { id: KIND.ACCESSORIES, label: "Accessoires", icon: "💎" },
-  { id: KIND.FRAGRANCES, label: "Düfte",        icon: "🧴" },
+  { id: KIND.CLOTHING,    label: "Kleidung" },
+  { id: KIND.WATCHES,     label: "Uhren" },
+  { id: KIND.ACCESSORIES, label: "Accessoires" },
+  { id: KIND.FRAGRANCES,  label: "Düfte" },
 ];
 
 const ADD_LABEL = {
@@ -56,159 +62,18 @@ const ADD_LABEL = {
   [KIND.FRAGRANCES]: "Duft hinzufügen",
 };
 
-const GREETINGS = [
-  "Dein Stil auf den Punkt gebracht.",
-  "Unterstreiche heute deine Persönlichkeit.",
-  "Trage, was dich stark macht. 🖤",
-  "Selbstbewusstsein ist das beste Accessoire.",
-  "Heute passt einfach alles zusammen.",
-  "Bereit für einen stilvollen Auftritt?",
-  "Dein Outfit sitzt, der Tag gehört dir. ✨",
-  "Lass dein Outfit für dich sprechen.",
-  "Klar. Elegant. Du.",
-  "Zeitlose Eleganz für deinen Alltag. 🤍",
-  "Ein guter Look ist der beste Start.",
-  "Finde die perfekte Balance für heute.",
-  "Welchen Eindruck hinterlässt du heute?",
-  "Dein persönlicher Stil, ganz ohne Kompromisse.",
-  "Fühl dich wohl, strahle es aus. ✨",
-  "Die perfekte Kombination wartet schon.",
-  "Klassisch, mutig oder entspannt? Du entscheidest.",
-  "Mach das Anziehen zu deinem Ritual. ☕",
-  "Gut gekleidet für jeden Moment.",
-  "Zeig dich von deiner besten Seite.",
-  "Mit dem richtigen Look in den Tag.",
-  "Stil ist, wenn alles zusammenpasst. 🕶️",
-  "Dein Tag, dein Outfit, deine Wahl.",
-  "Entdecke heute neue Kombinationen.",
-  "Vom Hemd bis zum Duft – heute stimmt alles.",
-  "Bereit für das, was heute kommt. 💼",
-  "Finde genau das, was heute zu dir passt.",
-  "Qualität und Stil, die man sieht.",
-  "Dein Look für heute steht fast fest.",
-  "Kleidung ist Ausdruck. Was sagst du heute? 🖋️",
-  "Stilbewusst durch den ganzen Tag.",
-  "Heute überlassen wir nichts dem Zufall.",
-  "Die richtige Uhr macht den Unterschied. ⌚",
-  "Weniger suchen, besser kleiden. 🧥",
-  "Finde den Look, der dich heute begleitet.",
-  "Eleganz beginnt bei der Auswahl.",
-  "Mach den heutigen Tag zu deinem.",
-  "Perfekt abgestimmt in den Tag starten.",
-  "Dein Stil ist deine beste Visitenkarte.",
-  "Zeit für einen Look, der genau zu dir passt.",
-];
-
-function getRandomGreeting() {
-  return GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+// Begrüßung nach Tageszeit statt Zufallsspruch
+function greetingFor(name) {
+  const hour = new Date().getHours();
+  const part = hour < 11 ? "Guten Morgen" : hour < 18 ? "Guten Tag" : "Guten Abend";
+  const first = (name || "").trim().split(/\s+/)[0];
+  return first ? `${part}, ${first}.` : `${part}.`;
 }
 
 const VIEW_MODE = {
   GRID: "grid",
   LIST: "list",
 };
-
-// Wählt die passende Vorschau-URL je nach Bildquelle-Präferenz
-function pickThumb(item, useAiImages) {
-  if (useAiImages && item.has_ai_image) {
-    return item.ai_thumbnail_url || item.ai_image_url;
-  }
-  return item.thumbnail_url || item.image_url;
-}
-
-// Item Card Component
-function ItemCard({ item, onSelect, viewMode, useAiImages }) {
-  const thumb = pickThumb(item, useAiImages);
-  if (viewMode === VIEW_MODE.GRID) {
-    return (
-      <motion.button
-        layout
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.9 }}
-        whileTap={{ scale: 0.97 }}
-        onClick={() => onSelect(item)}
-        className="group text-left relative"
-      >
-        {item.favorite && (
-          <div className="absolute top-2 left-2 z-10 bg-amber-400 rounded-full w-6 h-6 flex items-center justify-center shadow-sm">
-            <span className="text-sm">⭐</span>
-          </div>
-        )}
-        <div className="relative aspect-square rounded-2xl overflow-hidden bg-white shadow-soft">
-          <img
-            src={thumb}
-            alt={item.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-          />
-          {useAiImages && item.has_ai_image && (
-            <span className="absolute bottom-2 left-2 bg-clay-500/90 text-white text-[10px] font-medium rounded-full px-2 py-0.5 backdrop-blur-sm">
-              ✨ Inszeniert
-            </span>
-          )}
-          {(item.quantity || 1) > 1 && (
-            <span className="absolute top-2 right-2 bg-ink-900/80 text-white text-xs font-medium rounded-full px-2 py-0.5 backdrop-blur-sm">
-              ×{item.quantity}
-            </span>
-          )}
-        </div>
-        <span className="mt-1.5 block text-sm text-ink-800 truncate">
-          {item.name || item.category}
-        </span>
-        {item.color && (
-          <span className="block text-xs text-ink-700/50 truncate">{item.color}</span>
-        )}
-      </motion.button>
-    );
-  }
-
-  // List view
-  return (
-    <motion.button
-      layout
-      initial={{ opacity: 0, x: -10 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 10 }}
-      whileTap={{ scale: 0.98 }}
-      onClick={() => onSelect(item)}
-      className="w-full group text-left bg-white rounded-xl p-3 shadow-soft hover:shadow-md transition flex items-center gap-3"
-    >
-      <div className="relative w-14 h-14 flex-shrink-0 rounded-lg overflow-hidden bg-sand-50">
-        <img
-          src={thumb}
-          alt={item.name}
-          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-        />
-        {item.favorite && (
-          <div className="absolute top-0.5 left-0.5 bg-amber-400 rounded-full w-4 h-4 flex items-center justify-center">
-            <span className="text-[10px]">⭐</span>
-          </div>
-        )}
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="flex items-baseline gap-2">
-          <span className="font-medium text-ink-900 truncate">
-            {item.name || item.category}
-          </span>
-          {(item.quantity || 1) > 1 && (
-            <span className="text-xs text-ink-700/50 flex-shrink-0">
-              ×{item.quantity}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2 mt-0.5 text-xs text-ink-700/50">
-          {item.color && <span>{item.color}</span>}
-          {item.color && item.brand && <span>·</span>}
-          {item.brand && <span>{item.brand}</span>}
-          {(item.color || item.brand) && item.material && <span>·</span>}
-          {item.material && <span>{item.material}</span>}
-        </div>
-      </div>
-      <span className="text-ink-700/30 group-hover:text-ink-700/60 transition">→</span>
-    </motion.button>
-  );
-}
 
 // Multi-field fuzzy Suche – läuft komplett clientseitig, kein API-Call.
 // Teilt die Query in einzelne Tokens und prüft ob alle im Such-String des Items vorkommen.
@@ -245,157 +110,74 @@ function fuzzySearch(items, query) {
     return tokens.every((token) => haystack.includes(token));
   });
 }
-function KindSwitcher({ kind, setKind, counts }) {
-  const [open, setOpen] = useState(false);
-  const current = KINDS.find((k) => k.id === kind);
-
+// Ruhiger Ladezustand: ein feiner Strich statt Kreisel
+function Loading() {
   return (
-    <div className="border-t border-sand-100 px-5 py-2.5 relative">
-      {/* Trigger */}
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 group"
-      >
-        <span className="text-base leading-none">{current.icon}</span>
-        <span className="text-sm font-semibold text-ink-900">{current.label}</span>
-        {counts[kind] > 0 && (
-          <span className="text-xs text-ink-700/40 tabular-nums">{counts[kind]}</span>
-        )}
-        <motion.svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 16 16"
-          fill="currentColor"
-          className="w-3.5 h-3.5 text-ink-700/40 ml-0.5"
-          animate={{ rotate: open ? 180 : 0 }}
-          transition={{ duration: 0.18 }}
-        >
-          <path fillRule="evenodd" d="M4.22 6.22a.75.75 0 0 1 1.06 0L8 8.94l2.72-2.72a.75.75 0 1 1 1.06 1.06l-3.25 3.25a.75.75 0 0 1-1.06 0L4.22 7.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
-        </motion.svg>
-      </button>
-
-      {/* Dropdown */}
-      <AnimatePresence>
-        {open && (
-          <>
-            {/* Backdrop */}
-            <div
-              className="fixed inset-0 z-40"
-              onClick={() => setOpen(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, y: -6, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.97 }}
-              transition={{ duration: 0.15 }}
-              className="absolute left-4 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-lg border border-sand-100 overflow-hidden min-w-[180px]"
-            >
-              {KINDS.map((k, i) => {
-                const active = kind === k.id;
-                return (
-                  <button
-                    key={k.id}
-                    onClick={() => { setKind(k.id); setOpen(false); }}
-                    className={`w-full flex items-center justify-between gap-3 px-4 py-3 text-sm transition
-                      ${i > 0 ? "border-t border-sand-50" : ""}
-                      ${active ? "bg-clay-500/5 text-clay-600" : "text-ink-800 hover:bg-sand-50"}`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className={active ? "" : "opacity-60"}>{k.icon}</span>
-                      <span className={active ? "font-semibold" : "font-medium"}>{k.label}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {counts[k.id] > 0 && (
-                        <span className={`text-xs tabular-nums ${active ? "text-clay-500" : "text-ink-700/30"}`}>
-                          {counts[k.id]}
-                        </span>
-                      )}
-                      {active && (
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5 text-clay-500">
-                          <path fillRule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
-                        </svg>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+    <div className="flex justify-center py-24">
+      <motion.span
+        className="block h-px w-16 bg-ink-900 origin-left"
+        animate={{ scaleX: [0, 1, 0], originX: [0, 0, 1] }}
+        transition={{ repeat: Infinity, duration: 1.4, ease: "easeInOut" }}
+      />
     </div>
   );
 }
 
-// ── Konto-Sheet: alles Sekundäre wandert aus dem Header hierher ──
-function AccountSheet({ open, user, onClose, onOpenProfile, onLogout }) {
-  const initials = (user.name || user.email || "?")
-    .split(/[\s@.]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0].toUpperCase())
-    .join("");
+function EmptyShelf({ title, text }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="py-20 text-center">
+      <Shirt size={28} strokeWidth={1.3} className="mx-auto text-muted" />
+      <h2 className="mt-4 font-display text-[26px] font-semibold text-ink-900">{title}</h2>
+      <p className="mx-auto mt-2 max-w-xs text-[14px] leading-relaxed text-muted">{text}</p>
+    </motion.div>
+  );
+}
+
+// ── Konto-Menü: klappt unter den Initialen auf, wie die Menüs der Produktseiten ──
+function AccountMenu({ open, anchorRef, user, onClose, onOpenProfile, onLogout }) {
+  const [pos, setPos] = useState(null);
+  useEffect(() => {
+    if (!open) return;
+    const r = anchorRef.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right) });
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, anchorRef, onClose]);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-        >
-          <div
-            className="absolute inset-0 bg-ink-900/40 backdrop-blur-sm"
-            onClick={onClose}
-          />
+    <>
+      {open && <div className="fixed inset-0 z-50" onClick={onClose} />}
+      <AnimatePresence>
+        {open && pos && (
           <motion.div
-            className="relative w-full sm:max-w-sm bg-sand-50 rounded-t-3xl sm:rounded-3xl shadow-soft p-5"
-            style={{ paddingBottom: "max(env(safe-area-inset-bottom), 1.25rem)" }}
-            initial={{ y: "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: "100%" }}
-            transition={{ type: "spring", stiffness: 320, damping: 32 }}
+            key="account"
+            role="menu"
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            transition={{ duration: 0.15 }}
+            style={{ top: pos.top, right: pos.right }}
+            className="fixed z-50 w-64 origin-top-right overflow-hidden rounded-2xl border border-hairline bg-[#fbfaf7] shadow-[0_18px_40px_-12px_rgba(28,25,22,0.35)]"
           >
-            <div className="flex items-center gap-3 pb-4 border-b border-sand-100">
-              <div className="w-12 h-12 rounded-full bg-clay-500 text-white flex items-center justify-center font-semibold">
-                {initials}
-              </div>
-              <div className="min-w-0">
-                <p className="font-semibold text-ink-900 truncate">
-                  {user.name || "Dein Konto"}
-                </p>
-                <p className="text-xs text-ink-700/60 truncate">{user.email}</p>
-              </div>
+            <div className="border-b border-hairline px-4 py-3.5">
+              <p className="truncate font-display text-[19px] font-semibold leading-tight text-ink-900">{user.name || "Dein Konto"}</p>
+              <p className="truncate text-[12.5px] text-muted">{user.email}</p>
             </div>
-
-            <div className="pt-3 space-y-1">
-              <button
-                onClick={() => {
-                  onClose();
-                  onOpenProfile();
-                }}
-                className="w-full text-left px-3 py-3 rounded-xl hover:bg-sand-100 transition flex items-center gap-3"
-              >
-                <span className="text-lg">👤</span>
-                <div>
-                  <p className="text-sm font-medium text-ink-900">Profil & Maße</p>
-                  <p className="text-xs text-ink-700/50">
-                    Körpermaße, Größen und Stil-Notizen
-                  </p>
-                </div>
-              </button>
-              <button
-                onClick={onLogout}
-                className="w-full text-left px-3 py-3 rounded-xl hover:bg-clay-500/5 transition flex items-center gap-3"
-              >
-                <span className="text-lg">🚪</span>
-                <p className="text-sm font-medium text-clay-600">Abmelden</p>
-              </button>
-            </div>
+            <button role="menuitem" onClick={() => { onClose(); onOpenProfile(); }} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-linen">
+              <UserRound size={17} strokeWidth={1.7} className="text-ink-900" />
+              <span>
+                <span className="block text-[14px] text-ink-900">Profil & Maße</span>
+                <span className="block text-[12px] text-muted">Maße, Größen, Stil-Notizen</span>
+              </span>
+            </button>
+            <button role="menuitem" onClick={onLogout} className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3 text-left text-[14px] text-clay-600 transition hover:bg-linen">
+              <LogOut size={17} strokeWidth={1.7} /> Abmelden
+            </button>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
 
@@ -411,9 +193,24 @@ export default function App() {
     const saved = localStorage.getItem("vesti-view-mode");
     return saved === VIEW_MODE.LIST ? VIEW_MODE.LIST : VIEW_MODE.GRID;
   });
+  // Studiobilder sind der Standard: freigestellt wirken sie wie in einer Boutique
   const [useAiImages, setUseAiImages] = useState(
-    () => localStorage.getItem("vesti-image-source") === "ai"
+    () => localStorage.getItem("vesti-image-source") !== "own"
   );
+  // Richtung des letzten Abteilungswechsels, damit die neue Abteilung von der richtigen Seite kommt
+  const [kindDir, setKindDir] = useState(0);
+  const changeKind = (next) => {
+    const from = KINDS.findIndex((k) => k.id === kind);
+    const to = KINDS.findIndex((k) => k.id === next);
+    if (to < 0 || to === from) return;
+    setKindDir(to > from ? 1 : -1);
+    setKind(next);
+  };
+  const stepKind = (step) => {
+    const index = KINDS.findIndex((k) => k.id === kind);
+    const next = KINDS[index + step];
+    if (next) changeKind(next.id);
+  };
 
   const [meta, setMeta] = useState(null);
   const [items, setItems] = useState([]);
@@ -429,16 +226,19 @@ export default function App() {
   const [selectedAccessory, setSelectedAccessory] = useState(null);
   const [selectedFragrance, setSelectedFragrance] = useState(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef(null);
+  const closeAccount = useCallback(() => setAccountOpen(false), []);
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [outfitBuilderOpen, setOutfitBuilderOpen] = useState(false);
   const [outfitBuilderPrefill, setOutfitBuilderPrefill] = useState(null);
   const [error, setError] = useState("");
-  const [greeting, setGreeting] = useState(getRandomGreeting());
+  // Eine per "Alle ansehen" geöffnete Gruppe der Sammlung (null = alle Stangen)
+  const [openGroup, setOpenGroup] = useState(null);
 
   const anyOverlay =
-    selectedItem || selectedWatch || selectedAccessory || selectedFragrance || addOpen || profileOpen;
+    selectedItem || selectedWatch || selectedAccessory || selectedFragrance || addOpen || profileOpen || openGroup;
 
   // Android/iOS Zurück-Button: Overlay schließen statt App verlassen
   useEffect(() => {
@@ -449,19 +249,21 @@ export default function App() {
       if (selectedFragrance) return setSelectedFragrance(null);
       if (profileOpen) return setProfileOpen(false);
       if (addOpen) return setAddOpen(false);
+      if (openGroup) return setOpenGroup(null);
       history.pushState({ overlay: false }, "");
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [selectedItem, selectedWatch, selectedFragrance, addOpen, profileOpen]);
+  }, [selectedItem, selectedWatch, selectedAccessory, selectedFragrance, addOpen, profileOpen, openGroup]);
 
   useEffect(() => {
     if (anyOverlay) history.pushState({ overlay: true }, "");
   }, [anyOverlay]);
 
+  // Neue Abteilung oder anderer Tab: wieder alle Stangen zeigen
   useEffect(() => {
-    if (tab === TAB.COLLECTION) setGreeting(getRandomGreeting());
-  }, [tab]);
+    setOpenGroup(null);
+  }, [kind, tab]);
 
   useEffect(() => {
     localStorage.setItem("vesti-view-mode", viewMode);
@@ -603,12 +405,11 @@ export default function App() {
   // Boot-Splash
   if (booting) {
     return (
-      <div className="min-h-full flex items-center justify-center">
-        <motion.span
-          className="inline-block w-6 h-6 border-2 border-clay-500 border-t-transparent rounded-full"
-          animate={{ rotate: 360 }}
-          transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-        />
+      <div className="flex min-h-full flex-col items-center justify-center gap-5">
+        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }} className="pl-[0.32em] font-display text-[30px] font-semibold tracking-[0.32em] text-ink-900">VESTI</motion.p>
+        <div className="relative h-px w-24 overflow-hidden bg-hairline">
+          <motion.span className="absolute inset-y-0 w-1/3 bg-ink-900" animate={{ x: ["-100%", "300%"] }} transition={{ repeat: Infinity, duration: 1.3, ease: "easeInOut" }} />
+        </div>
       </div>
     );
   }
@@ -630,55 +431,37 @@ export default function App() {
 
   return (
     <div className="min-h-full pb-32">
-      {/* Header */}
+      {/* Header: das Schild über der Boutique */}
       <header
-        className="sticky z-30 bg-sand-50/80 backdrop-blur-md border-b border-sand-100"
+        className="sticky z-30 bg-paper/90 backdrop-blur-md"
         style={{ top: "env(safe-area-inset-top, 0)" }}
       >
         <div
-          className="max-w-3xl mx-auto px-5 flex items-center justify-between gap-3"
-          style={{
-            paddingTop: "max(env(safe-area-inset-top), 1rem)",
-            paddingBottom: "1rem",
-          }}
+          className="max-w-3xl mx-auto px-5 grid grid-cols-[44px_1fr_44px] items-center"
+          style={{ paddingTop: "max(env(safe-area-inset-top), 0.75rem)", paddingBottom: "0.5rem" }}
         >
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-ink-900">Vesti</h1>
-            <p className="text-xs text-ink-700/60 truncate">
-              {tab === TAB.COLLECTION
-                ? greeting
-                : user.name
-                ? `Hallo, ${user.name}`
-                : "Deine digitale Garderobe"}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {tab === TAB.COLLECTION && (
-              <button
-                onClick={() => {
-                  setSearchOpen((v) => !v);
-                  setSearchQuery("");
-                }}
-                aria-label="Suchen"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition ${
-                  searchOpen
-                    ? "bg-clay-500 text-white"
-                    : "bg-sand-100 text-ink-700/70 hover:bg-sand-200"
-                }`}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4.5 h-4.5 w-[18px] h-[18px]">
-                  <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clipRule="evenodd" />
-                </svg>
-              </button>
-            )}
+          {tab === TAB.COLLECTION ? (
             <button
-              onClick={() => setAccountOpen(true)}
-              className="w-10 h-10 flex-shrink-0 rounded-full bg-clay-500 text-white text-sm font-semibold flex items-center justify-center hover:bg-clay-600 transition"
-              aria-label="Konto und Profil"
+              onClick={() => {
+                setSearchOpen((v) => !v);
+                setSearchQuery("");
+              }}
+              aria-label={searchOpen ? "Suche schließen" : "Suchen"}
+              aria-pressed={searchOpen}
+              className={`h-11 w-11 rounded-full flex items-center justify-center transition ${searchOpen ? "bg-ink-900 text-paper" : "text-ink-900 hover:bg-linen"}`}
             >
-              {initials}
+              {searchOpen ? <X size={19} /> : <Search size={19} />}
             </button>
-          </div>
+          ) : <span />}
+          <h1 className="text-center font-display text-[26px] font-semibold tracking-[0.32em] text-ink-900 pl-[0.32em]">VESTI</h1>
+          <button
+            ref={accountRef}
+            onClick={() => setAccountOpen((v) => !v)}
+            className="h-10 w-10 justify-self-end rounded-full border border-ink-900/80 text-ink-900 font-display text-[17px] font-semibold flex items-center justify-center hover:bg-linen transition"
+            aria-label="Konto und Profil"
+          >
+            {initials}
+          </button>
         </div>
 
         {/* Suchleiste – aufklappbar */}
@@ -688,50 +471,40 @@ export default function App() {
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: 0.2 }}
               className="overflow-hidden"
             >
-              <div className="max-w-3xl mx-auto px-5 pb-3">
-                <div className="relative">
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"
-                    className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-700/40 pointer-events-none">
-                    <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clipRule="evenodd" />
-                  </svg>
+              <div className="max-w-3xl mx-auto px-5 pb-3 pt-1">
+                <label className="flex items-center gap-2.5 border-b border-ink-900 pb-2">
+                  <Search size={16} className="text-muted flex-shrink-0" />
                   <input
                     autoFocus
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={
-                      kind === KIND.CLOTHING ? "z.B. blaues Leinenhemd, Sommer, Nike…"
-                      : kind === KIND.WATCHES ? "z.B. Rolex, Automatik, Stahl…"
-                      : kind === KIND.FRAGRANCES ? "z.B. holzig, Dior, EdP…"
-                      : "z.B. Leder, Ring, Gucci…"
+                      kind === KIND.CLOTHING ? "Blaues Leinenhemd, Sommer, Wolle …"
+                      : kind === KIND.WATCHES ? "Automatik, Stahl, Taucheruhr …"
+                      : kind === KIND.FRAGRANCES ? "Holzig, Abend, Eau de Parfum …"
+                      : "Leder, Ring, Silber …"
                     }
-                    className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-sand-200 bg-white text-sm focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
+                    className="min-w-0 flex-1 bg-transparent text-[16px] text-ink-900 placeholder:text-muted/70 outline-none [&::-webkit-search-cancel-button]:appearance-none"
                   />
-                  {searchQuery && (
-                    <button
-                      onClick={() => setSearchQuery("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-700/40 hover:text-ink-700"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
+                </label>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
         {tab === TAB.COLLECTION && (
-          <div className="max-w-3xl mx-auto">
-            <KindSwitcher kind={kind} setKind={setKind} counts={counts} />
+          <div className="max-w-3xl mx-auto px-5 border-b border-hairline">
+            <DepartmentTabs kinds={KINDS} kind={kind} setKind={changeKind} counts={counts} />
           </div>
         )}
+        {tab !== TAB.COLLECTION && <div className="border-b border-hairline" />}
       </header>
 
-      <main className="max-w-3xl mx-auto px-5 pt-6">
+      <main className="max-w-3xl mx-auto px-5 pt-5">
         {error && (
           <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3 mb-4">
             {error}
@@ -748,6 +521,13 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
             >
+              <SwipeArea onPrev={() => !openGroup && stepKind(-1)} onNext={() => !openGroup && stepKind(1)} className="min-h-[60vh]">
+              <motion.div
+                key={kind}
+                initial={{ opacity: 0, x: kindDir * 40 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+              >
               {/* Hinweis auf migrierte Einträge ohne technische Daten */}
               {pending.total > 0 && kind === KIND.WATCHES && pending.watches > 0 && (
                 <div className="rounded-2xl bg-amber-400/10 px-4 py-3 mb-6">
@@ -773,194 +553,61 @@ export default function App() {
               {/* ── Kleidung ── */}
               {kind === KIND.CLOTHING && (
                 <>
-                  {loading && (
-                    <div className="flex justify-center py-20 text-ink-700/50">
-                      <motion.span
-                        className="inline-block w-6 h-6 border-2 border-clay-500 border-t-transparent rounded-full"
-                        animate={{ rotate: 360 }}
-                        transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-                      />
-                    </div>
-                  )}
+                  {loading && <Loading />}
 
                   {!loading && items.length === 0 && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="text-center py-20"
-                    >
-                      <div className="text-5xl mb-4">🧥</div>
-                      <h2 className="text-lg font-semibold text-ink-900">
-                        Deine Garderobe ist noch leer
-                      </h2>
-                      <p className="text-sm text-ink-700/60 mt-1 max-w-xs mx-auto">
-                        Füge dein erstes Kleidungsstück hinzu – ein Foto genügt, den Rest
-                        erledigt die KI.
-                      </p>
-                    </motion.div>
+                    <EmptyShelf
+                      title="Deine Garderobe ist noch leer"
+                      text="Fotografiere dein erstes Teil. Kategorie, Farbe und Material erkennt die KI, du bestätigst nur."
+                    />
                   )}
 
                   {!loading && items.length > 0 && (
                     <>
-                      <OutfitGenerator
-                        meta={meta}
+                      {!openGroup && !searchQuery && (
+                        <>
+                          <p className="mb-4 font-display text-[19px] italic text-ink-700">{greetingFor(user.name)}</p>
+                          <OutfitGenerator
+                            meta={meta}
+                            useAiImages={useAiImages}
+                            onItemClick={(id) => {
+                              const item = items.find((it) => it.id === id);
+                              if (item) setSelectedItem(item);
+                            }}
+                            onWatchClick={(id) => {
+                              const w = watches.find((it) => it.id === id);
+                              if (w) setSelectedWatch(w);
+                            }}
+                            onAccessoryClick={(id) => {
+                              const a = accessories.find((it) => it.id === id);
+                              if (a) setSelectedAccessory(a);
+                            }}
+                            onFragranceClick={(id) => {
+                              const f = fragrances.find((it) => it.id === id);
+                              if (f) setSelectedFragrance(f);
+                            }}
+                            onExport={(outfit) => {
+                              setOutfitBuilderPrefill(outfit);
+                              setOutfitBuilderOpen(true);
+                              setTab(TAB.OUTFITS);
+                            }}
+                          />
+                          <ImageSourceToggle useAiImages={useAiImages} setUseAiImages={setUseAiImages} />
+                        </>
+                      )}
+                      <Shelf
+                        kind="clothing"
+                        allTitle="Deine Garderobe"
+                        favorites={grouped.favorites}
+                        groups={grouped.groups}
                         useAiImages={useAiImages}
-                        onItemClick={(id) => {
-                          const item = items.find((it) => it.id === id);
-                          if (item) setSelectedItem(item);
-                        }}
-                        onWatchClick={(id) => {
-                          const w = watches.find((it) => it.id === id);
-                          if (w) setSelectedWatch(w);
-                        }}
-                        onAccessoryClick={(id) => {
-                          const a = accessories.find((it) => it.id === id);
-                          if (a) setSelectedAccessory(a);
-                        }}
-                        onFragranceClick={(id) => {
-                          const f = fragrances.find((it) => it.id === id);
-                          if (f) setSelectedFragrance(f);
-                        }}
-                        onExport={(outfit) => {
-                          setOutfitBuilderPrefill(outfit);
-                          setOutfitBuilderOpen(true);
-                          setTab(TAB.OUTFITS);
-                        }}
+                        viewMode={viewMode}
+                        setViewMode={setViewMode}
+                        onSelect={setSelectedItem}
+                        openGroup={openGroup}
+                        setOpenGroup={setOpenGroup}
+                        searchQuery={searchQuery}
                       />
-
-                      <div className="flex items-center justify-between gap-2 mb-4">
-                        <div className="inline-flex items-center gap-1 bg-sand-100 rounded-xl p-1">
-                          <button
-                            onClick={() => setUseAiImages(false)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                              !useAiImages
-                                ? "bg-white text-ink-900 shadow-sm"
-                                : "text-ink-700/60 hover:text-ink-900"
-                            }`}
-                          >
-                            <span className="mr-1">📷</span> Eigene
-                          </button>
-                          <button
-                            onClick={() => setUseAiImages(true)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                              useAiImages
-                                ? "bg-white text-ink-900 shadow-sm"
-                                : "text-ink-700/60 hover:text-ink-900"
-                            }`}
-                          >
-                            <span className="mr-1">✨</span> Inszeniert
-                          </button>
-                        </div>
-
-                        <div className="inline-flex items-center gap-1 bg-sand-100 rounded-xl p-1">
-                          <button
-                            onClick={() => setViewMode(VIEW_MODE.GRID)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                              viewMode === VIEW_MODE.GRID
-                                ? "bg-white text-ink-900 shadow-sm"
-                                : "text-ink-700/60 hover:text-ink-900"
-                            }`}
-                          >
-                            <span className="mr-1">▦</span> Grid
-                          </button>
-                          <button
-                            onClick={() => setViewMode(VIEW_MODE.LIST)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                              viewMode === VIEW_MODE.LIST
-                                ? "bg-white text-ink-900 shadow-sm"
-                                : "text-ink-700/60 hover:text-ink-900"
-                            }`}
-                          >
-                            <span className="mr-1">☰</span> Liste
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-8">
-                        {/* Keine Treffer bei aktiver Suche */}
-                        {searchQuery && grouped.favorites.length === 0 && grouped.groups.length === 0 && (
-                          <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            className="text-center py-16"
-                          >
-                            <div className="text-4xl mb-3">🔍</div>
-                            <p className="text-sm font-medium text-ink-900">Keine Treffer für „{searchQuery}"</p>
-                            <p className="text-xs text-ink-700/50 mt-1">Versuch andere Begriffe – Farbe, Material, Anlass oder Marke</p>
-                          </motion.div>
-                        )}
-                        {grouped.favorites.length > 0 && (
-                          <section>
-                            <div className="flex items-center gap-3 mb-3">
-                              <h2 className="text-sm font-semibold text-ink-900 uppercase tracking-wide">
-                                ⭐ Favoriten
-                              </h2>
-                              <span className="text-xs text-ink-700/40">
-                                {grouped.favorites.length}
-                              </span>
-                              <div className="flex-1 h-px bg-sand-100" />
-                            </div>
-                            <div
-                              className={
-                                viewMode === VIEW_MODE.GRID
-                                  ? "grid grid-cols-2 sm:grid-cols-3 gap-3"
-                                  : "space-y-2"
-                              }
-                            >
-                              <AnimatePresence>
-                                {grouped.favorites.map((item) => (
-                                  <ItemCard
-                                    key={item.id}
-                                    item={item}
-                                    onSelect={setSelectedItem}
-                                    viewMode={viewMode}
-                                    useAiImages={useAiImages}
-                                  />
-                                ))}
-                              </AnimatePresence>
-                            </div>
-                          </section>
-                        )}
-
-                        {grouped.groups.map((group) => {
-                          const groupTotal = group.items.reduce(
-                            (s, i) => s + (i.quantity || 1),
-                            0
-                          );
-                          return (
-                            <section key={group.group}>
-                              <div className="flex items-center gap-3 mb-3">
-                                <h2 className="text-sm font-semibold text-ink-900 uppercase tracking-wide">
-                                  {group.group}
-                                </h2>
-                                <span className="text-xs text-ink-700/40">
-                                  {groupTotal}
-                                </span>
-                                <div className="flex-1 h-px bg-sand-100" />
-                              </div>
-                              <div
-                                className={
-                                  viewMode === VIEW_MODE.GRID
-                                    ? "grid grid-cols-2 sm:grid-cols-3 gap-3"
-                                    : "space-y-2"
-                                }
-                              >
-                                <AnimatePresence>
-                                  {group.items.map((item) => (
-                                    <ItemCard
-                                      key={item.id}
-                                      item={item}
-                                      onSelect={setSelectedItem}
-                                      viewMode={viewMode}
-                                      useAiImages={useAiImages}
-                                    />
-                                  ))}
-                                </AnimatePresence>
-                              </div>
-                            </section>
-                          );
-                        })}
-                      </div>
                     </>
                   )}
                 </>
@@ -978,6 +625,9 @@ export default function App() {
                   useAiImages={useAiImages}
                   setUseAiImages={setUseAiImages}
                   onSelect={setSelectedWatch}
+                  openGroup={openGroup}
+                  setOpenGroup={setOpenGroup}
+                  searchQuery={searchQuery}
                   onSelectId={(id) => {
                     const w = watches.find((it) => it.id === id);
                     if (w) setSelectedWatch(w);
@@ -997,6 +647,9 @@ export default function App() {
                   useAiImages={useAiImages}
                   setUseAiImages={setUseAiImages}
                   onSelect={setSelectedAccessory}
+                  openGroup={openGroup}
+                  setOpenGroup={setOpenGroup}
+                  searchQuery={searchQuery}
                   onSelectId={(id) => {
                     const a = accessories.find((it) => it.id === id);
                     if (a) setSelectedAccessory(a);
@@ -1016,12 +669,17 @@ export default function App() {
                   useAiImages={useAiImages}
                   setUseAiImages={setUseAiImages}
                   onSelect={setSelectedFragrance}
+                  openGroup={openGroup}
+                  setOpenGroup={setOpenGroup}
+                  searchQuery={searchQuery}
                   onSelectId={(id) => {
                     const f = fragrances.find((it) => it.id === id);
                     if (f) setSelectedFragrance(f);
                   }}
                 />
               )}
+              </motion.div>
+              </SwipeArea>
             </motion.div>
           )}
 
@@ -1068,7 +726,14 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
             >
-              <Shopping />
+              <Shopping
+                items={items}
+                watches={watches}
+                fragrances={fragrances}
+                accessories={accessories}
+                useAiImages={useAiImages}
+                onOpen={(kind, entry) => ({ item: setSelectedItem, watch: setSelectedWatch, accessory: setSelectedAccessory, fragrance: setSelectedFragrance })[kind]?.(entry)}
+              />
             </motion.div>
           )}
 
@@ -1079,7 +744,7 @@ export default function App() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              className="h-[calc(100vh-12rem)]"
+              className="h-[calc(100dvh-9.5rem-env(safe-area-inset-bottom))]"
             >
               <Chat hasWatches={watches.length > 0} hasFragrances={fragrances.length > 0} />
             </motion.div>
@@ -1098,9 +763,9 @@ export default function App() {
             exit={{ opacity: 0, y: 20 }}
             onClick={() => setAddOpen(true)}
             whileTap={{ scale: 0.92 }}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 bg-clay-500 text-white rounded-full shadow-soft px-6 py-3.5 font-medium flex items-center gap-2 hover:bg-clay-600 transition"
+            className="fixed bottom-[88px] right-5 z-40 bg-ink-900 text-paper rounded-full shadow-[0_10px_30px_-8px_rgba(28,25,22,0.55)] pl-4 pr-5 h-12 text-[14px] font-medium flex items-center gap-2 transition"
           >
-            <span className="text-xl leading-none">+</span> {ADD_LABEL[kind]}
+            <Plus size={18} /> {ADD_LABEL[kind]}
           </motion.button>
         )}
         {tab === TAB.OUTFITS && (
@@ -1111,9 +776,9 @@ export default function App() {
             exit={{ opacity: 0, y: 20 }}
             onClick={() => { setOutfitBuilderPrefill(null); setOutfitBuilderOpen(true); }}
             whileTap={{ scale: 0.92 }}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 bg-clay-500 text-white rounded-full shadow-soft px-6 py-3.5 font-medium flex items-center gap-2 hover:bg-clay-600 transition"
+            className="fixed bottom-[88px] right-5 z-40 bg-ink-900 text-paper rounded-full shadow-[0_10px_30px_-8px_rgba(28,25,22,0.55)] pl-4 pr-5 h-12 text-[14px] font-medium flex items-center gap-2 transition"
           >
-            <span className="text-xl leading-none">+</span> Outfit erstellen
+            <Plus size={18} /> Outfit erstellen
           </motion.button>
         )}
       </AnimatePresence>
@@ -1122,7 +787,7 @@ export default function App() {
       <OutfitBuilder
         open={outfitBuilderOpen}
         onClose={() => { setOutfitBuilderOpen(false); setOutfitBuilderPrefill(null); }}
-        onSaved={() => {}}
+        onSaved={(outfit) => window.dispatchEvent(new CustomEvent(OUTFIT_SAVED_EVENT, { detail: outfit }))}
         items={items}
         watches={watches}
         fragrances={fragrances}
@@ -1133,7 +798,7 @@ export default function App() {
       />
 
       {/* Bottom-Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-sand-50/90 backdrop-blur-md border-t border-sand-100 pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-paper/95 backdrop-blur-md border-t border-hairline pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-3xl mx-auto flex">
           {TABS.map((t) => {
             const active = tab === t.id;
@@ -1141,29 +806,20 @@ export default function App() {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className="flex-1 relative py-3 flex flex-col items-center gap-0.5 transition min-w-0"
+                aria-current={active ? "page" : undefined}
+                className="flex-1 relative pt-3 pb-2.5 flex flex-col items-center gap-1 transition min-w-0"
               >
-                <span
-                  className={`text-lg leading-none ${
-                    active ? "" : "opacity-50 grayscale"
-                  }`}
-                >
-                  {t.icon}
-                </span>
-                <span
-                  className={`text-[10px] sm:text-[11px] font-medium truncate w-full px-1 ${
-                    active ? "text-clay-600" : "text-ink-700/50"
-                  }`}
-                >
-                  {t.label}
-                </span>
                 {active && (
-                  <motion.div
+                  <motion.span
                     layoutId="tab-indicator"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-0.5 bg-clay-500 rounded-full"
-                    transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                    className="absolute top-0 left-1/2 -translate-x-1/2 h-[2px] w-7 bg-ink-900"
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
                   />
                 )}
+                <t.Icon size={21} strokeWidth={active ? 1.9 : 1.5} className={active ? "text-ink-900" : "text-ink-700/40"} />
+                <span className={`text-[10.5px] font-medium truncate w-full px-1 ${active ? "text-ink-900" : "text-ink-700/45"}`}>
+                  {t.label}
+                </span>
               </button>
             );
           })}
@@ -1220,7 +876,8 @@ export default function App() {
           setSelectedWatch(null);
           refreshPending();
         }}
-        onUpdated={(updated) => {
+        onUpdated={(raw) => {
+          const updated = freshImages(raw);
           addWatch(updated);
           setSelectedWatch(updated);
           refreshPending();
@@ -1236,7 +893,8 @@ export default function App() {
           setSelectedAccessory(null);
           refreshPending();
         }}
-        onUpdated={(updated) => {
+        onUpdated={(raw) => {
+          const updated = freshImages(raw);
           addAccessory(updated);
           setSelectedAccessory(updated);
           refreshPending();
@@ -1252,7 +910,8 @@ export default function App() {
           setSelectedFragrance(null);
           refreshPending();
         }}
-        onUpdated={(updated) => {
+        onUpdated={(raw) => {
+          const updated = freshImages(raw);
           addFragrance(updated);
           setSelectedFragrance(updated);
           refreshPending();
@@ -1260,46 +919,18 @@ export default function App() {
       />
 
       {/* Konto */}
-      <AccountSheet
+      <AccountMenu
         open={accountOpen}
+        anchorRef={accountRef}
         user={user}
-        onClose={() => setAccountOpen(false)}
+        onClose={closeAccount}
         onOpenProfile={() => setProfileOpen(true)}
         onLogout={logout}
       />
 
-      {/* Profil als Vollbild-Overlay, damit es kein eigener Tab sein muss */}
+      {/* Profil als eigene Seite über allem, damit es kein eigener Tab sein muss */}
       <AnimatePresence>
-        {profileOpen && (
-          <motion.div
-            className="fixed inset-0 z-50 flex flex-col bg-sand-50"
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 24 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          >
-            <div
-              className="flex-shrink-0 px-5 pb-3 border-b border-sand-100 bg-sand-50/90 backdrop-blur-md flex items-center justify-between"
-              style={{ paddingTop: "max(env(safe-area-inset-top), 1rem)" }}
-            >
-              <h2 className="text-xl font-bold text-ink-900 tracking-tight">
-                Profil & Maße
-              </h2>
-              <button
-                onClick={() => setProfileOpen(false)}
-                className="w-9 h-9 rounded-full bg-sand-100 text-ink-700 flex items-center justify-center text-xl leading-none hover:bg-sand-200 transition"
-                aria-label="Schließen"
-              >
-                ×
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto px-5 py-5">
-              <div className="max-w-3xl mx-auto">
-                <Profile user={user} onUpdated={setUser} />
-              </div>
-            </div>
-          </motion.div>
-        )}
+        {profileOpen && <Profile user={user} onUpdated={setUser} onClose={() => setProfileOpen(false)} />}
       </AnimatePresence>
     </div>
   );

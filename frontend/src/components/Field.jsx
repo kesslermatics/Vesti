@@ -1,65 +1,43 @@
-// Wiederverwendbares Formularfeld: entweder Select (mit Optionen) oder Text-Input.
-export function SelectField({ label, value, onChange, options }) {
+import Picker from "./boutique/Picker";
+
+// Boutique-Formularfelder: kleine Etikett-Beschriftung, darunter eine feine Linie statt
+// eines Kastens. Auswahlfelder öffnen den eigenen Auswahl-Dialog statt des System-Dropdowns.
+
+const LINE_INPUT =
+  "mt-1 w-full border-b border-ink-900/25 bg-transparent py-2.5 text-[16px] text-ink-900 placeholder:text-muted/60 outline-none transition focus:border-ink-900";
+
+function Label({ children, hint }) {
   return (
-    <label className="block">
-      <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-        {label}
-      </span>
-      <select
-        value={value || ""}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-xl border border-sand-200 bg-white px-3 py-2.5 text-ink-900 focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
-      >
-        <option value="">–</option>
-        {options.map((opt) => (
-          <option key={opt} value={opt}>
-            {opt}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      <span className="label-caps block text-muted">{children}</span>
+      {hint && <span className="mt-0.5 block text-[12px] text-muted/80">{hint}</span>}
+    </>
   );
+}
+
+export function SelectField({ label, value, onChange, options }) {
+  return <Picker label={label} value={value} onChange={onChange} options={options} />;
 }
 
 export function GroupedSelectField({ label, value, onChange, groups }) {
-  return (
-    <label className="block">
-      <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-        {label}
-      </span>
-      <select
-        value={value || ""}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-xl border border-sand-200 bg-white px-3 py-2.5 text-ink-900 focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
-      >
-        <option value="">–</option>
-        {groups.map((grp) => (
-          <optgroup key={grp.group} label={grp.group}>
-            {grp.items.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
-  );
+  return <Picker label={label} value={value} onChange={onChange} groups={groups} />;
 }
 
-export function TextField({ label, value, onChange, placeholder }) {
+export function TextField({ label, value, onChange, placeholder, multiline = false }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-        {label}
-      </span>
-      <input
-        type="text"
-        value={value || ""}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-xl border border-sand-200 bg-white px-3 py-2.5 text-ink-900 focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
-      />
+      <Label>{label}</Label>
+      {multiline ? (
+        <textarea
+          value={value || ""}
+          placeholder={placeholder}
+          rows={3}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${LINE_INPUT} resize-none leading-relaxed`}
+        />
+      ) : (
+        <input type="text" value={value || ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={LINE_INPUT} />
+      )}
     </label>
   );
 }
@@ -68,10 +46,8 @@ export function TextField({ label, value, onChange, placeholder }) {
 export function NumberField({ label, value, onChange, unit, placeholder, step = "any", min, max }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-        {label}
-      </span>
-      <div className="relative mt-1">
+      <Label>{label}</Label>
+      <div className="relative">
         <input
           type="number"
           inputMode="decimal"
@@ -84,77 +60,33 @@ export function NumberField({ label, value, onChange, unit, placeholder, step = 
             const raw = e.target.value;
             onChange(raw === "" ? null : Number(raw));
           }}
-          className={`w-full rounded-xl border border-sand-200 bg-white px-3 py-2.5 text-ink-900 placeholder:text-ink-700/30 focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition ${
-            unit ? "pr-12" : ""
-          }`}
+          className={`${LINE_INPUT} tabular-nums ${unit ? "pr-12" : ""}`}
         />
-        {unit && (
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-700/40 pointer-events-none">
-            {unit}
-          </span>
-        )}
+        {unit && <span className="pointer-events-none absolute bottom-3 right-0 text-[13px] text-muted">{unit}</span>}
       </div>
     </label>
   );
 }
 
-// Datumsfeld. Speichert als ISO-Datum, zeigt den nativen Date-Picker.
+// Datumsfeld. Speichert als ISO-Datum, zeigt den Date-Picker des Geräts.
 export function DateField({ label, value, onChange }) {
   // Backend liefert ISO mit Uhrzeit, das Input braucht YYYY-MM-DD
   const asDate = value ? String(value).slice(0, 10) : "";
   return (
     <label className="block">
-      <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-        {label}
-      </span>
-      <input
-        type="date"
-        value={asDate}
-        onChange={(e) => onChange(e.target.value || null)}
-        className="mt-1 w-full rounded-xl border border-sand-200 bg-white px-3 py-2.5 text-ink-900 focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
-      />
+      <Label>{label}</Label>
+      <input type="date" value={asDate} onChange={(e) => onChange(e.target.value || null)} className={LINE_INPUT} />
     </label>
   );
 }
 
-// Mehrfachauswahl als antippbare Chips – für kurze Optionslisten
-// (Anlässe, Jahreszeiten, Komplikationen).
+// Mehrfachauswahl (Anlässe, Jahreszeiten, Komplikationen): ein Feld mit der Auswahl als Text,
+// gewählt wird im Auswahl-Dialog mit Häkchen.
 export function ChipMultiSelect({ label, value = [], onChange, options, hint }) {
-  const selected = Array.isArray(value) ? value : [];
-
-  function toggle(option) {
-    onChange(
-      selected.includes(option)
-        ? selected.filter((v) => v !== option)
-        : [...selected, option]
-    );
-  }
-
   return (
-    <div className="block">
-      <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-        {label}
-      </span>
-      {hint && <p className="text-[11px] text-ink-700/40 mt-0.5">{hint}</p>}
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {options.map((option) => {
-          const active = selected.includes(option);
-          return (
-            <button
-              key={option}
-              type="button"
-              onClick={() => toggle(option)}
-              className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                active
-                  ? "bg-clay-500 text-white"
-                  : "bg-sand-100 text-ink-700/70 hover:bg-sand-200"
-              }`}
-            >
-              {option}
-            </button>
-          );
-        })}
-      </div>
+    <div>
+      <Picker label={label} value={value} onChange={onChange} options={options} multiple placeholder="Keine Auswahl" />
+      {hint && <p className="mt-1 text-[12px] text-muted/80">{hint}</p>}
     </div>
   );
 }
@@ -189,29 +121,25 @@ export function TokenField({ label, value = [], onChange, suggestions = [], plac
 
   return (
     <div className="block">
-      <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-        {label}
-      </span>
-      <div className="mt-1 rounded-xl border border-sand-200 bg-white px-2 py-2 focus-within:border-clay-500 focus-within:ring-2 focus-within:ring-clay-500/20 transition">
+      <Label>{label}</Label>
+      <div className="mt-1 border-b border-ink-900/25 pb-2 transition focus-within:border-ink-900">
         {selected.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {selected.map((entry) => (
-              <span
-                key={entry}
-                className="inline-flex items-center gap-1 rounded-full bg-clay-500/10 text-clay-600 text-xs font-medium pl-2.5 pr-1 py-1"
-              >
+          <p className="flex flex-wrap gap-x-1 gap-y-1 pt-2 text-[15px] text-ink-900">
+            {selected.map((entry, i) => (
+              <span key={entry} className="inline-flex items-center">
                 {entry}
                 <button
                   type="button"
                   onClick={() => remove(entry)}
-                  className="w-4 h-4 rounded-full hover:bg-clay-500/20 flex items-center justify-center leading-none"
+                  className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-linen hover:text-ink-900"
                   aria-label={`${entry} entfernen`}
                 >
                   ×
                 </button>
+                {i < selected.length - 1 && <span className="text-muted">,</span>}
               </span>
             ))}
-          </div>
+          </p>
         )}
         <input
           type="text"
@@ -222,7 +150,7 @@ export function TokenField({ label, value = [], onChange, suggestions = [], plac
             add(e.target.value);
             e.target.value = "";
           }}
-          className="w-full bg-transparent px-1 text-sm text-ink-900 placeholder:text-ink-700/30 outline-none"
+          className="w-full bg-transparent pt-2 text-[16px] text-ink-900 placeholder:text-muted/60 outline-none"
         />
         <datalist id={listId}>
           {suggestions.map((s) => (

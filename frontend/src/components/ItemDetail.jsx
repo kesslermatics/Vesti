@@ -1,99 +1,205 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowLeft, Check, Flame, FlaskConical, Heart, ImageOff, ImagePlus, Info, Loader2, Minus, MoreHorizontal,
+  Pencil, Plus, RefreshCw, Shirt, Sparkles, Trash2, WashingMachine, Wind,
+} from "lucide-react";
 import { api, fileToBase64 } from "../api";
 import { GroupedSelectField, SelectField, TextField } from "./Field";
 import BrandField from "./BrandField";
+import Picker from "./boutique/Picker";
+import freshImages from "./boutique/freshImages";
+import PinnedPhoto from "./boutique/PinnedPhoto";
 
-// ---- Bild-Galerie (KI-Foto zuerst, dann eigene Aufnahmen) ----
-function ImageGallery({ item }) {
-  const baseUrls = item.image_urls?.length ? item.image_urls : [item.image_url];
-  const baseThumbs = item.thumbnail_urls?.length
-    ? item.thumbnail_urls
-    : [item.thumbnail_url || item.image_url];
+// ── Bezeichnungen für die Detail-Schlüssel der KI ─────────────────────
+const DETAIL_LABELS = {
+  aermellänge: "Ärmel", kragenform: "Kragen", passform: "Passform", verschluss: "Verschluss", schnitt: "Schnitt",
+  länge: "Länge", futter: "Futter", kapuze: "Kapuze", bund: "Bund", bundart: "Bund", trägerart: "Träger",
+  bügelfalte: "Bügelfalte", strickart: "Strick", breite: "Breite", sohlenart: "Sohle", absatzhöhe: "Absatz",
+  knöpfe: "Knöpfe", art: "Art", taschen: "Taschen", ausschnitt: "Ausschnitt", stretch: "Stretch", waschung: "Waschung",
+  obermaterial: "Obermaterial", profil: "Profil", schafthöhe: "Schaft", kragen: "Kragen", besonderheiten: "Besonderheiten",
+  anzahl_taschen: "Taschen", lederart: "Leder", wasserabweisend: "Wasserabweisend", füllung: "Füllung",
+};
+export const MATERIAL_LABELS = { composition: "Zusammensetzung", leather_type: "Leder", lining: "Futter", sole: "Sohle", origin: "Herkunft" };
+const CARE = [
+  ["wash_temp", "Waschen", WashingMachine],
+  ["dry", "Trocknen", Wind],
+  ["iron", "Bügeln", Flame],
+  ["bleach", "Bleichen", FlaskConical],
+  ["dry_clean", "Reinigung", Sparkles],
+  ["special", "Hinweis", Info],
+];
+export const detailLabel = (key) => DETAIL_LABELS[key] || key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
-  const urls = item.has_ai_image ? [item.ai_image_url, ...baseUrls] : baseUrls;
-  const thumbUrls = item.has_ai_image
-    ? [item.ai_thumbnail_url || item.ai_image_url, ...baseThumbs]
-    : baseThumbs;
-
+// ── Galerie: Studiobild zuerst, dann die eigenen Fotos; wischbar, nichts abgeschnitten ──
+export function Gallery({ item }) {
+  const own = item.image_urls?.length ? item.image_urls : [item.image_url];
+  const ownThumbs = item.thumbnail_urls?.length ? item.thumbnail_urls : [item.thumbnail_url || item.image_url];
+  const slides = [
+    ...(item.has_ai_image ? [{ full: item.ai_image_url, thumb: item.ai_thumbnail_url || item.ai_image_url, studio: true }] : []),
+    ...own.map((full, i) => ({ full, thumb: ownThumbs[i] || full, studio: false })),
+  ];
+  const ref = useRef(null);
   const [active, setActive] = useState(0);
-  const [fullLoaded, setFullLoaded] = useState(false);
-  useEffect(() => { setActive(0); setFullLoaded(false); }, [item.id, urls.length]);
+  useEffect(() => { setActive(0); ref.current?.scrollTo({ left: 0 }); }, [item.id]);
 
-  const idx = Math.min(active, urls.length - 1);
-  const fullUrl = urls[idx];
-  const thumbUrl = thumbUrls[idx] || fullUrl;
-  const isAiActive = item.has_ai_image && idx === 0;
-
-  // Wenn aktives Bild wechselt: Vollbild neu laden
-  useEffect(() => { setFullLoaded(false); }, [fullUrl]);
+  const go = (index) => {
+    const el = ref.current;
+    if (el) el.scrollTo({ left: index * el.clientWidth, behavior: "smooth" });
+  };
 
   return (
     <div>
-      <div className="relative rounded-3xl overflow-hidden bg-ink-900/5 aspect-square">
-        {/* Thumbnail sofort sichtbar als Platzhalter */}
-        <img
-          src={thumbUrl}
-          alt={item.name}
-          className="absolute inset-0 w-full h-full object-cover"
-          style={{ filter: fullLoaded ? "none" : "blur(2px)", transition: "filter 0.15s" }}
-        />
-        {/* Vollbild lädt still im Hintergrund */}
-        <img
-          key={fullUrl}
-          src={fullUrl}
-          alt={item.name}
-          onLoad={() => setFullLoaded(true)}
-          className="absolute inset-0 w-full h-full object-cover"
-          style={{ opacity: fullLoaded ? 1 : 0, transition: "opacity 0.2s" }}
-        />
-        {isAiActive && (
-          <span className="absolute top-3 left-3 bg-clay-500/90 text-white text-[11px] font-medium rounded-full px-2.5 py-1 backdrop-blur-md shadow-sm">
-            ✨ In Szene gesetzt
-          </span>
-        )}
-        {urls.length > 1 && (
-          <span className="absolute bottom-3 right-3 bg-ink-900/50 text-white text-xs rounded-full px-2.5 py-1 backdrop-blur-md">
-            {idx + 1}/{urls.length}
-          </span>
+      <div
+        ref={ref}
+        onScroll={(e) => setActive(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+        className="rail flex snap-x snap-mandatory overflow-x-auto rounded-[26px] bg-[#efede8]"
+      >
+        {slides.map((slide, i) => (
+          <div key={slide.full} className="relative aspect-square w-full flex-shrink-0 snap-center">
+            {/* Erst das Vorschaubild, das große Bild legt sich darüber, sobald es geladen ist. */}
+            <img src={slide.thumb} alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} />
+            <img src={slide.full} alt={i === 0 ? item.name : ""} loading={i ? "lazy" : "eager"} className="absolute inset-0 h-full w-full object-contain" draggable={false} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex items-center justify-between">
+        <p className="label-caps text-muted">{slides[active]?.studio ? "Studio" : "Eigenes Foto"}</p>
+        {slides.length > 1 && (
+          <div className="flex items-center gap-1.5">
+            {slides.map((slide, i) => (
+              <button
+                key={slide.full}
+                onClick={() => go(i)}
+                aria-label={`Bild ${i + 1}`}
+                className={`h-1.5 rounded-full transition-all ${i === active ? "w-5 bg-ink-900" : "w-1.5 bg-ink-900/20"}`}
+              />
+            ))}
+          </div>
         )}
       </div>
-
-      {urls.length > 1 && (
-        <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
-          {thumbUrls.map((t, i) => (
-            <button
-              key={t}
-              onClick={() => setActive(i)}
-              className={`relative h-16 w-16 flex-shrink-0 rounded-2xl overflow-hidden transition ${
-                i === idx ? "ring-2 ring-clay-500" : "opacity-60 hover:opacity-100"
-              }`}
-            >
-              <img src={t} alt={`Ansicht ${i + 1}`} className="w-full h-full object-cover" />
-              {item.has_ai_image && i === 0 && (
-                <span className="absolute inset-x-0 bottom-0 bg-clay-500/80 text-white text-[8px] text-center leading-tight py-0.5">
-                  KI
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
 
-// ---- kleine Glass-Karte ----
-function GlassCard({ children, className = "" }) {
+// ── Das Hängeetikett: alle Eigenschaften eines Teils, mit Loch und Faden ──
+function HangTag({ rows, quantity, onQuantity, qtyBusy }) {
   return (
-    <div
-      className={`rounded-3xl border border-white/40 bg-white/60 backdrop-blur-xl shadow-[0_4px_30px_rgba(0,0,0,0.05)] ${className}`}
-    >
-      {children}
+    <div className="relative pt-7">
+      <svg className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2" width="60" height="34" viewBox="0 0 60 34" fill="none" aria-hidden="true">
+        <path d="M30 33 C 30 18, 12 14, 6 2" stroke="#b9a98f" strokeWidth="1.2" strokeLinecap="round" />
+      </svg>
+      <div className="relative rounded-[20px] border border-hairline bg-[#fbfaf7] px-5 pb-4 pt-8 shadow-[0_10px_30px_-18px_rgba(28,25,22,0.35)]">
+        <span className="absolute left-1/2 top-3 h-3.5 w-3.5 -translate-x-1/2 rounded-full border border-hairline bg-paper" aria-hidden="true" />
+        <dl className="divide-y divide-hairline">
+          {rows.map(([key, value]) => (
+            <div key={key} className="flex items-baseline justify-between gap-4 py-2.5">
+              <dt className="label-caps flex-shrink-0 text-muted">{key}</dt>
+              <dd className="text-right text-[14.5px] text-ink-900">{value}</dd>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-4 pt-3">
+            <dt className="label-caps text-muted">Im Schrank</dt>
+            <dd className="flex items-center gap-1">
+              <button onClick={() => onQuantity(-1)} disabled={qtyBusy || quantity <= 1} aria-label="Eins weniger" className="flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-ink-900 disabled:opacity-30">
+                <Minus size={14} />
+              </button>
+              <span className="w-12 text-center text-[14.5px] tabular-nums text-ink-900">{quantity} Stk.</span>
+              <button onClick={() => onQuantity(1)} disabled={qtyBusy} aria-label="Eins mehr" className="flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-ink-900 disabled:opacity-30">
+                <Plus size={14} />
+              </button>
+            </dd>
+          </div>
+        </dl>
+      </div>
     </div>
   );
 }
 
+// ── Das eingenähte Pflegeetikett ──
+export function CareLabel({ care }) {
+  const rows = CARE.filter(([key]) => care?.[key]);
+  if (!rows.length) return null;
+  return (
+    <div className="rounded-[16px] bg-[#f2eee6] p-1.5">
+      <div className="rounded-[12px] border border-dashed border-[#cbbfa9] px-4 py-3.5">
+        <p className="label-caps mb-2.5 text-center text-muted">Pflege</p>
+        <ul className="space-y-2">
+          {rows.map(([key, title, Icon]) => (
+            <li key={key} className="flex items-start gap-3 text-[14px]">
+              <Icon size={16} strokeWidth={1.6} className="mt-0.5 flex-shrink-0 text-ink-700" />
+              <span className="w-20 flex-shrink-0 text-muted">{title}</span>
+              <span className="text-ink-900">{care[key]}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export function Menu({ open, onClose, entries }) {
+  return (
+    <>
+      {/* Klickfläche zum Schließen: außerhalb der Animation, damit sie sofort verschwindet */}
+      {open && <div className="absolute inset-0 z-20" onClick={onClose} />}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            key="menu"
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            transition={{ duration: 0.15 }}
+            style={{ top: "calc(max(env(safe-area-inset-top), 0.5rem) + 3.5rem)" }}
+            className="absolute right-4 z-30 w-60 origin-top-right overflow-hidden rounded-2xl border border-hairline bg-[#fbfaf7] shadow-[0_18px_40px_-12px_rgba(28,25,22,0.35)]"
+            role="menu"
+          >
+            {entries.filter(Boolean).map(({ label: text, Icon, onClick, danger }, i) => (
+              <button
+                key={text}
+                role="menuitem"
+                onClick={() => { onClose(); onClick(); }}
+                className={`flex w-full items-center gap-3 px-4 py-3 text-left text-[14px] transition hover:bg-linen ${i ? "border-t border-hairline" : ""} ${danger ? "text-clay-600" : "text-ink-900"}`}
+              >
+                <Icon size={16} strokeWidth={1.7} />{text}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+// Ein Abschnitt des Bearbeiten-Formulars: Etikett-Überschrift, darunter zwei Spalten
+export function EditSection({ title, children }) {
+  return (
+    <section>
+      <h3 className="label-caps mb-4 border-b border-hairline pb-2 text-ink-900">{title}</h3>
+      <div className="grid grid-cols-2 gap-x-5 gap-y-6">{children}</div>
+    </section>
+  );
+}
+
+const SUITABILITY = {
+  perfekt: { text: "Passt perfekt", tone: "text-emerald-700" },
+  geht: { text: "Geht gut", tone: "text-ink-800" },
+  notlösung: { text: "Eher eine Notlösung", tone: "text-amber-700" },
+  ungeeignet: { text: "Passt nicht zum Anlass", tone: "text-clay-600" },
+};
+
+export const fadeUp = {
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } },
+};
+
+/**
+ * Die Produktseite eines Teils, wie in einer Boutique: großes Bild, der Name in der
+ * Serifenschrift, alle Eigenschaften auf einem Hängeetikett, die Pflege auf einem
+ * eingenähten Etikett. Seltene Aktionen liegen im Menü oben rechts.
+ */
 export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, useAiImages = false }) {
   const [occasion, setOccasion] = useState("");
   const [note, setNote] = useState("");
@@ -107,175 +213,90 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
   const [addBusy, setAddBusy] = useState(false);
   const [tryonBusy, setTryonBusy] = useState(false);
   const [tryonImage, setTryonImage] = useState(null); // { base64, mime }
-  // Edit-Mode
+  const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editData, setEditData] = useState(null);
   const [saveBusy, setSaveBusy] = useState(false);
   const [brands, setBrands] = useState({ mine: [], suggestions: [] });
   const fileRef = useRef(null);
+  const scrollRef = useRef(null);
 
   const open = Boolean(item);
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [item?.id]);
 
   function startEdit() {
     setEditData({
-      name: item.name || "",
-      category: item.category || "",
-      color: item.color || "",
-      material: item.material || "",
-      pattern: item.pattern || "",
-      style: item.style || "",
-      occasion: item.occasion || "",
-      season: item.season || "",
-      description: item.description || "",
-      brand: item.brand || "",
+      name: item.name || "", category: item.category || "", color: item.color || "", material: item.material || "",
+      pattern: item.pattern || "", style: item.style || "", occasion: item.occasion || "", season: item.season || "",
+      description: item.description || "", brand: item.brand || "",
     });
     api.getBrands().then(setBrands).catch(() => {});
     setEditing(true);
   }
+  function cancelEdit() { setEditing(false); setEditData(null); }
 
-  function cancelEdit() {
+  // Jede Aktion: Ladezustand an, Fehler anzeigen, Ladezustand sicher wieder aus.
+  async function run(setBusy, action, fallback) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (err) {
+      setError(err.message || fallback);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const saveEdit = () => run(setSaveBusy, async () => {
+    onUpdated?.(await api.updateItem(item.id, editData));
     setEditing(false);
     setEditData(null);
-  }
+  }, "Speichern fehlgeschlagen.");
 
-  async function saveEdit() {
-    setSaveBusy(true);
-    setError("");
-    try {
-      const updated = await api.updateItem(item.id, editData);
-      onUpdated?.(updated);
-      setEditing(false);
-      setEditData(null);
-    } catch (err) {
-      setError(err.message || "Speichern fehlgeschlagen.");
-    } finally {
-      setSaveBusy(false);
-    }
-  }
-
-  async function changeQty(delta) {
+  const changeQty = (delta) => {
     const next = Math.max(1, (item.quantity || 1) + delta);
     if (next === (item.quantity || 1)) return;
-    setQtyBusy(true);
+    run(setQtyBusy, async () => onUpdated?.(await api.updateQuantity(item.id, next)), "Stückzahl konnte nicht geändert werden.");
+  };
+  const toggleFav = () => run(setFavBusy, async () => onUpdated?.(await api.toggleFavorite(item.id, !item.favorite)), "Favorit konnte nicht geändert werden.");
+  const generateAiImage = () => run(setAiBusy, async () => {
     try {
-      const updated = await api.updateQuantity(item.id, next);
-      onUpdated?.(updated);
-    } catch (err) {
-      setError(err.message || "Stückzahl konnte nicht geändert werden.");
-    } finally {
-      setQtyBusy(false);
-    }
-  }
-
-  async function toggleFav() {
-    setFavBusy(true);
-    try {
-      const updated = await api.toggleFavorite(item.id, !item.favorite);
-      onUpdated?.(updated);
-    } catch (err) {
-      setError(err.message || "Favorit konnte nicht geändert werden.");
-    } finally {
-      setFavBusy(false);
-    }
-  }
-
-  async function generateAiImage() {
-    setAiBusy(true);
-    setError("");
-    try {
-      const updated = await api.generateItemImage(item.id);
-      onUpdated?.(updated);
+      onUpdated?.(freshImages(await api.generateItemImage(item.id)));
     } catch (err) {
       const msg = err.message || "";
       if (msg.includes("Wirtschaftsraum") || msg.includes("us-west1") || msg.includes("regulatorischen")) {
-        setError("🌍 Die Inszenierung ist in der EU von Google gesperrt. Das Backend müsste in einer US-Region (us-west1) laufen.");
-      } else {
-        setError(msg || "Bild konnte nicht in Szene gesetzt werden.");
+        throw new Error("Die Inszenierung ist in der EU von Google gesperrt. Das Backend müsste in einer US-Region laufen.");
       }
-    } finally {
+      throw err;
     }
-  }
+  }, "Studiofoto konnte nicht erstellt werden.");
+  const removeAiImage = () => run(setAiBusy, async () => onUpdated?.(freshImages(await api.deleteAiImage(item.id))), "Studiofoto konnte nicht entfernt werden.");
+  const reanalyze = () => run(setReanalyzeBusy, async () => onUpdated?.(freshImages(await api.reanalyzeItem(item.id, true))), "Neue Analyse fehlgeschlagen.");
 
-  async function removeAiImage() {
-    setAiBusy(true);
-    setError("");
-    try {
-      const updated = await api.deleteAiImage(item.id);
-      onUpdated?.(updated);
-    } catch (err) {
-      setError(err.message || "Bild konnte nicht entfernt werden.");
-    } finally {
-      setAiBusy(false);
-    }
-  }
-
-  async function reanalyze() {
-    setReanalyzeBusy(true);
-    setError("");
-    try {
-      const updated = await api.reanalyzeItem(item.id, true);
-      onUpdated?.(updated);
-    } catch (err) {
-      setError(err.message || "Neue Analyse fehlgeschlagen.");
-    } finally {
-      setReanalyzeBusy(false);
-    }
-  }
-
-  async function addImages(e) {
+  function addImages(e) {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
     if (!files.length) return;
-    setAddBusy(true);
-    setError("");
-    try {
-      const images = await Promise.all(
-        files.map(async (f) => ({
-          image_base64: await fileToBase64(f),
-          image_mime: f.type || "image/jpeg",
-        }))
-      );
-      const updated = await api.addItemImages(item.id, images);
-      onUpdated?.(updated);
-    } catch (err) {
-      setError(err.message || "Bilder konnten nicht hinzugefügt werden.");
-    } finally {
-      setAddBusy(false);
-    }
+    run(setAddBusy, async () => {
+      const images = await Promise.all(files.map(async (f) => ({ image_base64: await fileToBase64(f), image_mime: f.type || "image/jpeg" })));
+      onUpdated?.(freshImages(await api.addItemImages(item.id, images)));
+    }, "Fotos konnten nicht hinzugefügt werden.");
   }
 
-  async function getRecommendation() {
-    setLoading(true);
-    setError("");
+  const getRecommendation = () => run(setLoading, async () => {
     setResult(null);
     setTryonImage(null);
-    try {
-      const res = await api.recommend({ item_id: item.id, occasion, note });
-      setResult(res);
-    } catch (err) {
-      setError(err.message || "Empfehlung fehlgeschlagen.");
-    } finally {
-      setLoading(false);
-    }
-  }
+    setResult(await api.recommend({ item_id: item.id, occasion, note }));
+  }, "Empfehlung fehlgeschlagen.");
 
-  async function showTryon() {
-    if (!result) return;
-    setTryonBusy(true);
-    setError("");
-    try {
-      const ids = result.pieces.map((p) => p.item_id);
-      const res = await api.outfitTryon(ids, occasion);
-      setTryonImage({ base64: res.image_base64, mime: res.image_mime });
-    } catch (err) {
-      setError(err.message || "Anprobe fehlgeschlagen.");
-    } finally {
-      setTryonBusy(false);
-    }
-  }
+  const showTryon = () => result && run(setTryonBusy, async () => {
+    const res = await api.outfitTryon(result.pieces.map((p) => p.item_id), occasion);
+    setTryonImage({ base64: res.image_base64, mime: res.image_mime });
+  }, "Anprobe fehlgeschlagen.");
 
   async function remove() {
-    if (!confirm("Dieses Teil wirklich löschen?")) return;
+    if (!confirm(`„${item.name || item.category}“ wirklich löschen?`)) return;
     try {
       await api.deleteItem(item.id);
       onDeleted(item.id);
@@ -285,499 +306,230 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
   }
 
   function handleClose() {
-    setOccasion("");
-    setNote("");
-    setResult(null);
-    setError("");
-    setTryonImage(null);
-    setEditing(false);
-    setEditData(null);
+    setOccasion(""); setNote(""); setResult(null); setError(""); setTryonImage(null);
+    setEditing(false); setEditData(null); setMenuOpen(false);
     onClose();
   }
 
-  const busy = aiBusy || reanalyzeBusy || addBusy;
+  const working = aiBusy ? (item?.has_ai_image ? "Das Studiofoto wird neu erstellt …" : "Das Studiofoto wird erstellt …")
+    : reanalyzeBusy ? "Vesti liest die Fotos neu aus und aktualisiert alle Angaben …"
+    : addBusy ? "Fotos werden hinzugefügt …" : "";
+
+  const details = item?.details || {};
+  const tagRows = item ? [
+    ["Material", item.material],
+    ["Farbe", item.color],
+    ["Muster", item.pattern],
+    ["Stil", capitalize(item.style)],
+    ["Anlass", item.occasion],
+    ["Saison", capitalize(item.season)],
+    ...Object.entries(details)
+      .filter(([k, v]) => v && typeof v !== "object")
+      .map(([k, v]) => [detailLabel(k), String(v)]),
+    ...Object.entries(details.material_details || {}).filter(([, v]) => v).map(([k, v]) => [MATERIAL_LABELS[k] || detailLabel(k), v]),
+  ].filter(([, v]) => v) : [];
+
+  const menu = item ? [
+    { label: "Bearbeiten", Icon: Pencil, onClick: startEdit },
+    { label: "Fotos hinzufügen", Icon: ImagePlus, onClick: () => fileRef.current?.click() },
+    { label: "Neu analysieren", Icon: RefreshCw, onClick: reanalyze },
+    { label: item.has_ai_image ? "Studiofoto neu erstellen" : "Studiofoto erstellen", Icon: Sparkles, onClick: generateAiImage },
+    item.has_ai_image && { label: "Studiofoto entfernen", Icon: ImageOff, onClick: removeAiImage },
+    { label: "Teil löschen", Icon: Trash2, onClick: remove, danger: true },
+  ] : [];
 
   return (
     <AnimatePresence>
       {open && item && (
         <motion.div
-          className="fixed inset-0 z-50 flex flex-col"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 flex flex-col bg-paper"
+          initial={{ opacity: 0, x: 40 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 40 }}
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
         >
-          {/* Deckender Hintergrund: erst Vollton, darüber das unscharfe Item-Bild */}
-          <div className="absolute inset-0 bg-sand-50" />
-          <div className="absolute inset-0 overflow-hidden">
-            <img
-              src={item.thumbnail_url || item.image_url}
-              alt=""
-              className="w-full h-full object-cover scale-125 blur-3xl opacity-30"
-            />
-            {/* sanfter Verlauf sorgt für Lesbarkeit und Tiefe */}
-            <div className="absolute inset-0 bg-gradient-to-b from-sand-50/70 via-sand-50/85 to-sand-50" />
+          {/* Kopfleiste */}
+          <div className="relative z-10 flex-shrink-0 bg-paper/90 backdrop-blur-md" style={{ paddingTop: "max(env(safe-area-inset-top), 0.5rem)" }}>
+            <div className="mx-auto flex max-w-lg items-center gap-2 px-4 py-2">
+              <button onClick={editing ? cancelEdit : handleClose} aria-label={editing ? "Bearbeiten abbrechen" : "Zurück"} className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen">
+                <ArrowLeft size={20} />
+              </button>
+              <p className="min-w-0 flex-1 truncate text-center font-display text-[19px] font-semibold text-ink-900">
+                {editing ? "Bearbeiten" : ""}
+              </p>
+              {!editing && (
+                <>
+                  <motion.button
+                    whileTap={{ scale: 0.85 }}
+                    onClick={toggleFav}
+                    disabled={favBusy}
+                    aria-pressed={Boolean(item.favorite)}
+                    aria-label={item.favorite ? "Aus den Lieblingsstücken nehmen" : "Zu den Lieblingsstücken"}
+                    className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen"
+                  >
+                    <motion.span key={String(Boolean(item.favorite))} initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 18 }}>
+                      <Heart size={20} className={item.favorite ? "fill-ink-900" : ""} />
+                    </motion.span>
+                  </motion.button>
+                  <button onClick={() => setMenuOpen((v) => !v)} aria-label="Weitere Aktionen" aria-expanded={menuOpen} className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen">
+                    <MoreHorizontal size={20} />
+                  </button>
+                </>
+              )}
+            </div>
+            {/* Eine Aktion läuft: feiner Strich und ein Satz, was gerade passiert */}
+            <AnimatePresence>
+              {working && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                  <div className="relative h-px w-full overflow-hidden bg-hairline">
+                    <motion.span className="absolute inset-y-0 w-1/3 bg-ink-900" animate={{ x: ["-100%", "300%"] }} transition={{ repeat: Infinity, duration: 1.3, ease: "easeInOut" }} />
+                  </div>
+                  <p className="mx-auto max-w-lg px-5 py-2 text-[12.5px] text-muted">{working}</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
-          {/* Ganzflächiges Sheet */}
-          <motion.div
-            className="relative flex-1 overflow-y-auto"
-            initial={{ y: 40, opacity: 0.5 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 40, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 300, damping: 32 }}
-          >
-            {/* Kopfleiste (sticky, glass) */}
-            <div
-              className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 bg-white/50 backdrop-blur-xl border-b border-white/40"
-              style={{ paddingTop: "max(env(safe-area-inset-top), 0.75rem)" }}
-            >
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-ink-900 truncate">
-                  {editing ? "Bearbeiten" : (item.name || item.category)}
-                </h2>
-                <p className="text-xs text-ink-700/50 truncate">{item.category}</p>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                {!editing && (
-                  <button
-                    onClick={startEdit}
-                    className="w-9 h-9 rounded-full bg-white/70 text-ink-800 flex items-center justify-center text-base leading-none hover:bg-white transition"
-                    aria-label="Bearbeiten"
-                  >
-                    ✏️
-                  </button>
-                )}
-                <button
-                  onClick={editing ? cancelEdit : handleClose}
-                  className="w-9 h-9 rounded-full bg-white/70 text-ink-800 flex items-center justify-center text-xl leading-none hover:bg-white transition"
-                  aria-label={editing ? "Abbrechen" : "Schließen"}
-                >
-                  ×
-                </button>
-              </div>
-            </div>
+          {/* Außerhalb der Kopfleiste: deren Weichzeichner würde die Klickfläche sonst auf ihre Höhe begrenzen. */}
+          <Menu open={menuOpen} onClose={() => setMenuOpen(false)} entries={menu} />
+          <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={addImages} />
 
-            <div className="max-w-lg mx-auto px-5 py-5 space-y-4">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-lg px-5 pb-10 pt-2">
+              {error && <p className="mb-4 rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
 
-              {/* ── Edit-Mode ── */}
+              {/* ── Bearbeiten ── */}
               {editing && editData && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="space-y-4"
-                >
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="col-span-2">
-                      <TextField label="Name" value={editData.name}
-                        onChange={(v) => setEditData((d) => ({ ...d, name: v }))} />
+                <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-9">
+                  <div className="flex items-end gap-4">
+                    <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl bg-[#efede8]">
+                      <img src={item.has_ai_image ? item.ai_thumbnail_url || item.ai_image_url : item.thumbnail_url || item.image_url} alt="" className="h-full w-full object-contain" />
                     </div>
-                    <GroupedSelectField label="Kategorie" value={editData.category}
-                      onChange={(v) => setEditData((d) => ({ ...d, category: v }))}
-                      groups={meta.category_groups} />
-                    <TextField label="Farbe" value={editData.color}
-                      onChange={(v) => setEditData((d) => ({ ...d, color: v }))} />
-                    <SelectField label="Material" value={editData.material}
-                      onChange={(v) => setEditData((d) => ({ ...d, material: v }))}
-                      options={meta.materials} />
-                    <TextField label="Muster / Textur" value={editData.pattern}
-                      onChange={(v) => setEditData((d) => ({ ...d, pattern: v }))} />
-                    <SelectField label="Stil" value={editData.style}
-                      onChange={(v) => setEditData((d) => ({ ...d, style: v }))}
-                      options={meta.styles} />
-                    <SelectField label="Anlass" value={editData.occasion}
-                      onChange={(v) => setEditData((d) => ({ ...d, occasion: v }))}
-                      options={meta.occasions} />
-                    <div className="col-span-2">
-                      <SelectField label="Jahreszeit" value={editData.season}
-                        onChange={(v) => setEditData((d) => ({ ...d, season: v }))}
-                        options={meta.seasons} />
-                    </div>
-                    <div className="col-span-2">
-                      <BrandField value={editData.brand}
-                        onChange={(v) => setEditData((d) => ({ ...d, brand: v }))}
-                        mine={brands.mine} suggestions={brands.suggestions} />
-                    </div>
-                    <div className="col-span-2">
-                      <TextField label="Beschreibung" value={editData.description}
-                        onChange={(v) => setEditData((d) => ({ ...d, description: v }))} />
-                    </div>
+                    <label className="block min-w-0 flex-1">
+                      <span className="label-caps block text-muted">Name</span>
+                      <input
+                        value={editData.name}
+                        onChange={(e) => setEditData((d) => ({ ...d, name: e.target.value }))}
+                        className="mt-1 w-full border-b border-ink-900/25 bg-transparent py-1.5 font-display text-[26px] font-semibold leading-tight text-ink-900 outline-none transition focus:border-ink-900"
+                      />
+                    </label>
                   </div>
 
-                  {error && (
-                    <div className="rounded-2xl bg-clay-500/10 text-clay-600 text-sm px-3 py-2">
-                      {error}
+                  <EditSection title="Einordnung">
+                    <GroupedSelectField label="Kategorie" value={editData.category} onChange={(v) => setEditData((d) => ({ ...d, category: v }))} groups={meta.category_groups} />
+                    <BrandField value={editData.brand} onChange={(v) => setEditData((d) => ({ ...d, brand: v }))} mine={brands.mine} suggestions={brands.suggestions} />
+                  </EditSection>
+
+                  <EditSection title="Aussehen">
+                    <TextField label="Farbe" value={editData.color} onChange={(v) => setEditData((d) => ({ ...d, color: v }))} />
+                    <TextField label="Muster" value={editData.pattern} onChange={(v) => setEditData((d) => ({ ...d, pattern: v }))} />
+                    <div className="col-span-2">
+                      <SelectField label="Material" value={editData.material} onChange={(v) => setEditData((d) => ({ ...d, material: v }))} options={meta.materials} />
                     </div>
-                  )}
+                  </EditSection>
 
-                  <button
-                    onClick={saveEdit}
-                    disabled={saveBusy}
-                    className="w-full rounded-2xl bg-clay-500 text-white font-medium py-3 hover:bg-clay-600 transition disabled:opacity-60 flex items-center justify-center gap-2"
-                  >
-                    {saveBusy ? <><Spinner tone="white" /> Speichern …</> : "✓ Speichern"}
-                  </button>
+                  <EditSection title="Tragen">
+                    <SelectField label="Stil" value={editData.style} onChange={(v) => setEditData((d) => ({ ...d, style: v }))} options={meta.styles} />
+                    <SelectField label="Anlass" value={editData.occasion} onChange={(v) => setEditData((d) => ({ ...d, occasion: v }))} options={meta.occasions} />
+                    <div className="col-span-2">
+                      <SelectField label="Jahreszeit" value={editData.season} onChange={(v) => setEditData((d) => ({ ...d, season: v }))} options={meta.seasons} />
+                    </div>
+                  </EditSection>
 
-                  <div style={{ height: "env(safe-area-inset-bottom)" }} />
+                  <TextField label="Beschreibung" multiline value={editData.description} onChange={(v) => setEditData((d) => ({ ...d, description: v }))} />
+
+                  {/* Speichern bleibt unten in Reichweite */}
+                  <div className="sticky bottom-0 -mx-5 bg-gradient-to-t from-paper via-paper to-paper/0 px-5 pb-4 pt-6">
+                    <div className="flex items-center gap-2">
+                      <button onClick={cancelEdit} className="h-12 rounded-full px-5 text-[15px] font-medium text-ink-700 hover:bg-linen">Abbrechen</button>
+                      <button onClick={saveEdit} disabled={saveBusy} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper disabled:opacity-60">
+                        {saveBusy ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />} Speichern
+                      </button>
+                    </div>
+                  </div>
                 </motion.div>
               )}
 
-              {/* ── Normal-Mode ── */}
-              {!editing && (<>
-              <ImageGallery item={item} />
+              {/* ── Produktseite ── */}
+              {!editing && (
+                <motion.div key={item.id} initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.06 } } }} className="space-y-8">
+                  <motion.div variants={fadeUp}><Gallery item={item} /></motion.div>
 
-              {/* Aktions-Reihe: Bilder hinzufügen + neue Analyse */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => fileRef.current?.click()}
-                  disabled={busy}
-                  className="flex items-center justify-center gap-2 rounded-2xl border border-white/50 bg-white/60 backdrop-blur-xl px-4 py-3 text-sm font-medium text-ink-800 hover:bg-white/80 transition disabled:opacity-50"
-                >
-                  {addBusy ? (
-                    <Spinner tone="ink" />
-                  ) : (
-                    <span className="text-lg">📸</span>
-                  )}
-                  Bilder hinzufügen
-                </button>
-                <button
-                  onClick={reanalyze}
-                  disabled={busy}
-                  className="flex items-center justify-center gap-2 rounded-2xl bg-clay-500 text-white px-4 py-3 text-sm font-medium hover:bg-clay-600 transition disabled:opacity-50"
-                >
-                  {reanalyzeBusy ? (
-                    <Spinner tone="white" />
-                  ) : (
-                    <span className="text-lg">🔁</span>
-                  )}
-                  Neu analysieren
-                </button>
-              </div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={addImages}
-              />
-              {reanalyzeBusy && (
-                <p className="text-center text-xs text-ink-700/50">
-                  Vesti liest die Bilder neu aus, aktualisiert alle Details und setzt das Teil neu in Szene …
-                </p>
-              )}
+                  <motion.header variants={fadeUp}>
+                    {item.brand && <p className="label-caps text-muted">{item.brand}</p>}
+                    <h1 className="mt-1.5 font-display text-[34px] font-semibold leading-[1.05] text-ink-900">{item.name || item.category}</h1>
+                    <p className="mt-2 text-[14px] text-muted">{[item.category, item.color].filter(Boolean).join(" · ")}</p>
+                    {item.description && <p className="mt-4 font-display text-[19px] italic leading-snug text-ink-700">{item.description}</p>}
+                  </motion.header>
 
-              {/* Tags + Beschreibung */}
-              <div className="space-y-2">
-                <div className="flex flex-wrap gap-2">
-                  {[item.category, item.color, item.style, item.material, item.pattern, item.season, item.occasion, item.brand]
-                    .filter(Boolean)
-                    .map((tag, i) => (
-                      <span
-                        key={i}
-                        className="text-xs bg-white/60 backdrop-blur-md border border-white/40 text-ink-700 rounded-full px-3 py-1"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                </div>
-                {item.description && (
-                  <p className="text-sm text-ink-700/70 leading-relaxed px-0.5">
-                    {item.description}
-                  </p>
-                )}
-              </div>
+                  <motion.div variants={fadeUp}>
+                    <HangTag rows={tagRows} quantity={item.quantity || 1} onQuantity={changeQty} qtyBusy={qtyBusy} />
+                  </motion.div>
 
-              {/* KI-Produktfoto Steuerung */}
-              <GlassCard className="p-4">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={generateAiImage}
-                    disabled={busy}
-                    className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-clay-500/10 hover:bg-clay-500/20 text-clay-600 px-4 py-3 transition disabled:opacity-60"
-                  >
-                    {aiBusy ? (
-                      <Spinner tone="clay" />
-                    ) : (
-                      <span className="text-lg">✨</span>
-                    )}
-                    <span className="text-sm font-medium">
-                      {item.has_ai_image ? "Neu in Szene setzen" : "In Szene setzen"}
-                    </span>
-                  </button>
-                  {item.has_ai_image && !aiBusy && (
-                    <button
-                      onClick={removeAiImage}
-                      className="rounded-2xl bg-white/60 hover:bg-white/80 text-ink-700 px-4 py-3 text-sm font-medium transition"
-                      aria-label="Inszeniertes Bild entfernen"
-                    >
-                      🗑️
-                    </button>
-                  )}
-                </div>
-              </GlassCard>
+                  <motion.div variants={fadeUp}><CareLabel care={details.care_instructions} /></motion.div>
 
-              {/* Favorit + Stückzahl */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={toggleFav}
-                  disabled={favBusy}
-                  className="flex items-center justify-center gap-2 rounded-2xl border border-white/50 bg-white/60 backdrop-blur-xl px-4 py-3 transition hover:bg-white/80 disabled:opacity-60"
-                >
-                  <span className="text-lg">{item.favorite ? "⭐" : "☆"}</span>
-                  <span className="text-sm font-medium text-ink-900">
-                    {item.favorite ? "Favorit" : "Merken"}
-                  </span>
-                </button>
-                <div className="flex items-center justify-between rounded-2xl border border-white/50 bg-white/60 backdrop-blur-xl px-3 py-2">
-                  <button
-                    onClick={() => changeQty(-1)}
-                    disabled={qtyBusy || (item.quantity || 1) <= 1}
-                    className="w-8 h-8 rounded-full bg-white text-ink-800 shadow-sm text-lg leading-none disabled:opacity-40 hover:bg-sand-50 transition"
-                    aria-label="Weniger"
-                  >
-                    −
-                  </button>
-                  <span className="font-semibold text-ink-900">{item.quantity || 1}×</span>
-                  <button
-                    onClick={() => changeQty(1)}
-                    disabled={qtyBusy}
-                    className="w-8 h-8 rounded-full bg-white text-ink-800 shadow-sm text-lg leading-none disabled:opacity-40 hover:bg-sand-50 transition"
-                    aria-label="Mehr"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              {/* Details */}
-              {item.details && Object.keys(item.details).length > 0 && (
-                <GlassCard className="p-4 space-y-3">
-                  <h3 className="text-xs font-semibold text-ink-700/70 uppercase tracking-wide">
-                    Details
-                  </h3>
-
-                  {Object.entries(item.details)
-                    .filter(([k, v]) => v && k !== "care_instructions" && k !== "material_details")
-                    .map(([k, v]) => (
-                      <div key={k} className="text-sm flex justify-between gap-3">
-                        <span className="text-ink-700/50 capitalize">{k.replace(/_/g, " ")}</span>
-                        <span className="text-ink-900 text-right">{v}</span>
+                  {/* ── Kombinieren ── */}
+                  <motion.section variants={fadeUp} className="border-t border-hairline pt-7">
+                    <h2 className="font-display text-[28px] font-semibold leading-tight text-ink-900">Womit kombinieren?</h2>
+                    {!result && (
+                      <div className="mt-4 space-y-4">
+                        <p className="text-[14px] leading-relaxed text-muted">Dein Stylist stellt ein Outfit um dieses Teil zusammen, nur aus deiner Garderobe.</p>
+                        <Picker label="Anlass" value={occasion} onChange={setOccasion} options={meta.occasions} placeholder="Egal" emptyLabel="Egal" />
+                        <label className="block">
+                          <span className="label-caps text-muted">Wunsch</span>
+                          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. wird abends kühl, eher dezent" className="mt-1 w-full border-b border-ink-900/30 bg-transparent py-2 text-[15px] text-ink-900 placeholder:text-muted/60 outline-none focus:border-ink-900" />
+                        </label>
+                        <button onClick={getRecommendation} disabled={loading} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper disabled:opacity-60">
+                          {loading ? <><Loader2 size={17} className="animate-spin" /> Dein Stylist stellt zusammen …</> : <><Shirt size={17} /> Outfit vorschlagen</>}
+                        </button>
                       </div>
-                    ))}
+                    )}
 
-                  {item.details.material_details &&
-                    Object.values(item.details.material_details).some((v) => v) && (
-                      <div className="rounded-2xl bg-white/50 p-3 space-y-1.5">
-                        <div className="text-xs font-semibold text-ink-700/70 uppercase tracking-wide mb-1">
-                          📋 Material & Herkunft
-                        </div>
-                        {Object.entries(item.details.material_details)
-                          .filter(([, v]) => v)
-                          .map(([k, v]) => (
-                            <div key={k} className="text-sm flex justify-between gap-3">
-                              <span className="text-ink-700/60">
-                                {k === "composition" && "Zusammensetzung"}
-                                {k === "leather_type" && "Ledertyp"}
-                                {k === "lining" && "Futter"}
-                                {k === "sole" && "Sohle"}
-                                {k === "origin" && "Herkunft"}
-                              </span>
-                              <span className="text-ink-900 font-medium text-right">{v}</span>
+                    {result && (
+                      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-4 space-y-5">
+                        {(() => {
+                          const s = SUITABILITY[result.suitability] || SUITABILITY.geht;
+                          return (
+                            <p className={`text-[14.5px] ${s.tone}`}>
+                              <span className="font-semibold">{s.text}.</span> {result.suitability_reason}
+                            </p>
+                          );
+                        })()}
+                        <div className="grid grid-cols-3 gap-3">
+                          {result.pieces.map((p) => (
+                            <div key={p.item_id}>
+                              <div className="aspect-square overflow-hidden rounded-2xl bg-[#efede8]">
+                                <img src={useAiImages && p.has_ai_image ? p.ai_thumbnail_url || p.ai_image_url : p.thumbnail_url || p.image_url} alt={p.name} className="h-full w-full object-contain" />
+                              </div>
+                              <p className="mt-1.5 line-clamp-2 font-display text-[15px] font-semibold leading-tight text-ink-900">{p.name}</p>
                             </div>
                           ))}
-                      </div>
-                    )}
-
-                  {item.details.care_instructions &&
-                    Object.values(item.details.care_instructions).some((v) => v) && (
-                      <div className="rounded-2xl bg-clay-500/5 p-3 space-y-1.5">
-                        <div className="text-xs font-semibold text-clay-600 uppercase tracking-wide mb-1">
-                          🧺 Pflegehinweise
                         </div>
-                        {Object.entries(item.details.care_instructions)
-                          .filter(([, v]) => v)
-                          .map(([k, v]) => (
-                            <div key={k} className="text-sm flex justify-between gap-3">
-                              <span className="text-ink-700/60">
-                                {k === "wash_temp" && "🌡️ Waschen"}
-                                {k === "dry" && "💨 Trocknen"}
-                                {k === "iron" && "🔥 Bügeln"}
-                                {k === "bleach" && "⚗️ Bleichen"}
-                                {k === "dry_clean" && "✨ Reinigung"}
-                                {k === "special" && "⚠️ Besonderes"}
-                              </span>
-                              <span className="text-ink-900 font-medium text-right">{v}</span>
-                            </div>
-                          ))}
-                      </div>
-                    )}
-                </GlassCard>
-              )}
+                        <p className="text-[15px] leading-relaxed text-ink-800">{result.explanation}</p>
 
-              {error && (
-                <div className="rounded-2xl bg-clay-500/10 text-clay-600 text-sm px-3 py-2">
-                  {error}
-                </div>
-              )}
-
-              {/* Outfit-Empfehlung */}
-              {!result && (
-                <GlassCard className="p-4 space-y-3">
-                  <p className="text-sm text-ink-700/70">
-                    Wofür möchtest du dieses Teil kombinieren? Vesti stellt ein Outfit aus deiner Garderobe zusammen.
-                  </p>
-                  <SelectField label="Anlass" value={occasion} onChange={setOccasion} options={meta.occasions} />
-                  <TextField
-                    label="Zusatzwunsch (optional)"
-                    value={note}
-                    onChange={setNote}
-                    placeholder="z.B. wird kühl abends, eher dezent …"
-                  />
-                  <button
-                    onClick={getRecommendation}
-                    disabled={loading}
-                    className="w-full rounded-2xl bg-clay-500 text-white font-medium py-3 hover:bg-clay-600 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
-                  >
-                    {loading ? (
-                      <>
-                        <Spinner tone="white" />
-                        Vesti stylt …
-                      </>
-                    ) : (
-                      "✨ Outfit vorschlagen"
-                    )}
-                  </button>
-                </GlassCard>
-              )}
-
-              {result && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="space-y-4"
-                >
-                  {(() => {
-                    const cfgMap = {
-                      perfekt: { bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200", icon: "✓" },
-                      geht: { bg: "bg-sand-100", text: "text-ink-700", border: "border-sand-200", icon: "~" },
-                      notlösung: { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", icon: "⚠" },
-                      ungeeignet: { bg: "bg-clay-500/10", text: "text-clay-700", border: "border-clay-200", icon: "✕" },
-                    };
-                    const cfg = cfgMap[result.suitability] || cfgMap.geht;
-                    return (
-                      <div className={`rounded-2xl border ${cfg.bg} ${cfg.border} px-4 py-3 flex gap-3 items-start`}>
-                        <span className={`text-lg font-bold ${cfg.text} shrink-0`}>{cfg.icon}</span>
-                        <div>
-                          <p className={`text-sm font-semibold capitalize ${cfg.text}`}>{result.suitability}</p>
-                          {result.suitability_reason && (
-                            <p className={`text-sm mt-0.5 ${cfg.text} opacity-80`}>{result.suitability_reason}</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  <h3 className="text-sm font-semibold text-ink-900 uppercase tracking-wide">Dein Outfit</h3>
-                  <div className="grid grid-cols-3 gap-3">
-                    {result.pieces.map((p) => (
-                      <div key={p.item_id} className="text-center relative">
-                        <div className="relative rounded-2xl overflow-hidden shadow-soft aspect-square">
-                          <img
-                            src={
-                              useAiImages && p.has_ai_image
-                                ? p.ai_thumbnail_url || p.ai_image_url
-                                : p.thumbnail_url || p.image_url
-                            }
-                            alt={p.name}
-                            className="w-full h-full object-cover"
-                          />
-                          {useAiImages && p.has_ai_image && (
-                            <span className="absolute bottom-1 left-1 bg-clay-500/90 text-white text-[8px] font-medium rounded-full px-1.5 py-0.5 backdrop-blur-sm">
-                              ✨
-                            </span>
-                          )}
-                        </div>
-                        <span className="mt-1 block text-xs text-ink-700/70 truncate">{p.name}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <GlassCard className="p-4 text-sm text-ink-800 leading-relaxed">
-                    {result.explanation}
-                  </GlassCard>
-
-                  {/* KI-Anprobe */}
-                  <AnimatePresence>
-                    {tryonImage && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="rounded-3xl overflow-hidden relative"
-                      >
-                        <img
-                          src={`data:${tryonImage.mime};base64,${tryonImage.base64}`}
-                          alt="KI-Anprobe"
-                          className="w-full object-cover"
+                        <PinnedPhoto
+                          src={tryonImage ? `data:${tryonImage.mime};base64,${tryonImage.base64}` : null}
+                          loading={tryonBusy}
+                          caption={item.name ? `Dein Look mit ${item.name}` : "Dein Look"}
                         />
-                        <span className="absolute top-3 left-3 bg-clay-500/90 text-white text-[11px] font-medium rounded-full px-2.5 py-1 backdrop-blur-md">
-                          ✨ KI-Anprobe
-                        </span>
+                        <div className="flex gap-2">
+                          <button onClick={showTryon} disabled={tryonBusy} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full border border-ink-900 text-[14px] font-medium text-ink-900 disabled:opacity-60">
+                            {tryonBusy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}{tryonImage ? "Neue Anprobe" : "Anprobe zeigen"}
+                          </button>
+                          <button onClick={() => { setResult(null); setTryonImage(null); }} className="h-12 rounded-full px-5 text-[14px] font-medium text-ink-700 hover:bg-linen">
+                            Neuer Vorschlag
+                          </button>
+                        </div>
                       </motion.div>
                     )}
-                  </AnimatePresence>
-
-                  {/* Anprobe-Button */}
-                  <button
-                    onClick={showTryon}
-                    disabled={tryonBusy}
-                    className="w-full flex items-center justify-center gap-2 rounded-2xl border border-clay-400/50 bg-clay-500/5 text-clay-600 font-medium py-3 hover:bg-clay-500/10 transition disabled:opacity-60"
-                  >
-                    {tryonBusy ? (
-                      <>
-                        <Spinner tone="clay" />
-                        Anprobe wird erstellt …
-                      </>
-                    ) : tryonImage ? (
-                      "🔄 Neue Anprobe"
-                    ) : (
-                      "✨ Anprobe zeigen"
-                    )}
-                  </button>
-
-                  <button
-                    onClick={() => { setResult(null); setTryonImage(null); }}
-                    className="w-full rounded-2xl border border-white/50 bg-white/60 backdrop-blur-xl text-ink-700 font-medium py-2.5 hover:bg-white/80 transition"
-                  >
-                    Neuer Vorschlag
-                  </button>
+                  </motion.section>
                 </motion.div>
               )}
-
-              <button
-                onClick={remove}
-                className="w-full text-center text-sm text-ink-700/50 hover:text-clay-600 transition py-2"
-              >
-                Teil löschen
-              </button>
-
               <div style={{ height: "env(safe-area-inset-bottom)" }} />
-            </>) /* end !editing */}
             </div>
-          </motion.div>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>
-  );
-}
-
-function Spinner({ tone = "white" }) {
-  const color =
-    tone === "white" ? "border-white" : tone === "clay" ? "border-clay-500" : "border-ink-700";
-  return (
-    <motion.span
-      className={`inline-block w-4 h-4 border-2 ${color} border-t-transparent rounded-full`}
-      animate={{ rotate: 360 }}
-      transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-    />
   );
 }

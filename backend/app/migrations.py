@@ -94,6 +94,10 @@ EXPECTED_COLUMNS: dict[str, list[tuple[str, str, str, str | None, bool]]] = {
         ("tags",           "JSONB",    "JSON",     "'[]'", False),
         ("ai_rating",      "JSONB",    "JSON",     None,   True),
         ("updated_at",     "TIMESTAMP","DATETIME", None,   True),
+        ("tryon_image_data", "BYTEA",  "BLOB",     None,   True),
+        ("tryon_image_mime", "VARCHAR(60)", "VARCHAR(60)", "'image/png'", False),
+        ("has_tryon",      "BOOLEAN",  "INTEGER",  "false", False),
+        ("tryon_updated_at", "TIMESTAMP", "DATETIME", None, True),
     ],
 }
 
@@ -160,6 +164,7 @@ def run_migrations(engine: Engine) -> None:
 
     _backfill_has_ai_image(engine, is_postgres)
     _widen_columns(engine, is_postgres)
+    _normalize_categories(engine)
 
 
 # Spalten die verbreitert werden müssen (Postgres-only via ALTER COLUMN TYPE).
@@ -457,3 +462,25 @@ def migrate_legacy_accessories(engine: Engine) -> int:
         "Migration: %s Accessoire(s) aus der Garderobe in die Sammlung umgezogen", moved
     )
     return moved
+
+
+def _normalize_categories(engine: Engine) -> None:
+    """Bildet frei vergebene Kategorien (z. B. "Schuhe", "Boots", "Basecap") auf die festen ab.
+
+    Idempotent: Danach passen alle bekannten Begriffe, ein zweiter Lauf ändert nichts mehr.
+    """
+    from .categories import normalize_category
+
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(text("SELECT DISTINCT category FROM clothing_items")).fetchall()
+            for (category,) in rows:
+                target = normalize_category(category)
+                if category and target != category:
+                    conn.execute(
+                        text("UPDATE clothing_items SET category = :target WHERE category = :source"),
+                        {"target": target, "source": category},
+                    )
+                    logger.info("Migration: Kategorie %r -> %r", category, target)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Kategorie-Normalisierung fehlgeschlagen: %s", exc)

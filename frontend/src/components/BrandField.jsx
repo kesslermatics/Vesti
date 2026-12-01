@@ -54,11 +54,11 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
   return (
     <div className="relative" ref={wrapRef}>
       <label className="block">
-        <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
+        <span className="label-caps block text-muted">
           {label}
-          <span className="ml-1 font-normal normal-case text-ink-700/40">(optional)</span>
+          <span className="ml-1 normal-case tracking-normal text-muted/60">optional</span>
         </span>
-        <div className="relative mt-1">
+        <div className="relative">
           <input
             type="text"
             value={query}
@@ -78,23 +78,21 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
                 else setOpen(false);
               }
             }}
-            placeholder="z.B. YoungLA, Marc O'Polo"
+            placeholder="z. B. Marc O'Polo, COS"
             autoComplete="off"
-            className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2.5 pr-8 text-ink-900 focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
+            className="mt-1 w-full border-b border-ink-900/25 bg-transparent py-2.5 pr-8 text-[16px] text-ink-900 placeholder:text-muted/60 outline-none transition focus:border-ink-900"
           />
           {query ? (
             <button
               type="button"
               onClick={() => pick("")}
               aria-label="Marke entfernen"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-700/40 hover:text-ink-900 text-lg leading-none"
+              className="absolute bottom-2 right-0 flex h-7 w-7 items-center justify-center rounded-full text-lg leading-none text-muted hover:bg-linen hover:text-ink-900"
             >
               ×
             </button>
           ) : (
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-700/30 text-xs pointer-events-none">
-              ▾
-            </span>
+            <span className="pointer-events-none absolute bottom-3 right-1 text-xs text-muted">▾</span>
           )}
         </div>
       </label>
@@ -105,14 +103,14 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="absolute z-20 mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-sand-200 bg-white shadow-soft"
+            className="absolute z-20 mt-2 max-h-64 w-full overflow-y-auto rounded-2xl border border-hairline bg-[#fbfaf7] py-1 shadow-[0_18px_40px_-12px_rgba(28,25,22,0.35)]"
           >
             {/* Neue Marke anlegen */}
             {query.trim() && !exactExists && (
               <button
                 type="button"
                 onClick={() => pick(query.trim())}
-                className="w-full text-left px-3 py-2.5 text-sm text-clay-600 hover:bg-sand-50 transition border-b border-sand-100"
+                className="w-full border-b border-hairline px-4 py-3 text-left text-[15px] text-ink-900 transition hover:bg-linen"
               >
                 <span className="font-medium">„{query.trim()}"</span> neu anlegen
               </button>
@@ -120,7 +118,7 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
 
             {mineFiltered.length > 0 && (
               <div>
-                <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-ink-700/40 uppercase tracking-wide">
+                <div className="label-caps px-4 pb-1 pt-3 text-muted">
                   Deine Marken
                 </div>
                 {mineFiltered.map((b) => (
@@ -128,10 +126,8 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
                     key={b}
                     type="button"
                     onClick={() => pick(b)}
-                    className={`w-full text-left px-3 py-2 text-sm hover:bg-sand-50 transition ${
-                      normalizeKey(b) === normalizeKey(query)
-                        ? "text-clay-600 font-medium"
-                        : "text-ink-800"
+                    className={`w-full px-4 py-2.5 text-left text-[15px] transition hover:bg-linen ${
+                      normalizeKey(b) === normalizeKey(query) ? "font-medium text-ink-900" : "text-ink-800"
                     }`}
                   >
                     {b}
@@ -142,7 +138,7 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
 
             {suggFiltered.length > 0 && (
               <div>
-                <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-ink-700/40 uppercase tracking-wide">
+                <div className="label-caps px-4 pb-1 pt-3 text-muted">
                   Vorschläge
                 </div>
                 {suggFiltered.map((b) => (
@@ -150,7 +146,7 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
                     key={b}
                     type="button"
                     onClick={() => pick(b)}
-                    className="w-full text-left px-3 py-2 text-sm text-ink-800 hover:bg-sand-50 transition"
+                    className="w-full px-4 py-2.5 text-left text-[15px] text-ink-800 transition hover:bg-linen"
                   >
                     {b}
                   </button>

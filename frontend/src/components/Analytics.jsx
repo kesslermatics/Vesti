@@ -1,349 +1,20 @@
 ﻿import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { ChartPie, Droplets, Gem, Watch } from "lucide-react";
 import { api } from "../api";
-import { BarList, ColorBar, ScoreRing, SeasonRings, StatCard } from "./charts";
+import DepartmentTabs from "./boutique/DepartmentTabs";
+import {
+  Findings, KeyFigures, ProportionBar, RankedList, RankedPair, ReportSection,
+  SeasonColumns, StatusRows, StylistVerdict, SwatchBook, WordCloud, num,
+} from "./boutique/Report";
 
-function Section({ title, hint, children }) {
-  return (
-    <section className="bg-white rounded-2xl shadow-soft p-5">
-      <div className="mb-4">
-        <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
-        {hint && <p className="text-xs text-ink-700/50 mt-0.5">{hint}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-// Lade-Spinner, in allen drei Auswertungen gleich
-function Spinner() {
-  return (
-    <div className="flex justify-center py-20">
-      <motion.span
-        className="inline-block w-6 h-6 border-2 border-clay-500 border-t-transparent rounded-full"
-        animate={{ rotate: 360 }}
-        transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-      />
-    </div>
-  );
-}
-
-function EmptyState({ icon, title, text }) {
-  return (
-    <div className="text-center py-20">
-      <div className="text-5xl mb-4">{icon}</div>
-      <h2 className="text-lg font-semibold text-ink-900">{title}</h2>
-      <p className="text-sm text-ink-700/60 mt-1 max-w-xs mx-auto">{text}</p>
-    </div>
-  );
-}
-
-// Rechnerisch erkannte Lücken – identisch für alle Sammlungen
-function GapsSection({ gaps, hint }) {
-  if (!gaps?.length) return null;
-  return (
-    <Section title="Das fällt auf" hint={hint}>
-      <ul className="space-y-2">
-        {gaps.map((g, i) => (
-          <motion.li
-            key={i}
-            initial={{ opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.06 }}
-            className="flex gap-2.5 text-sm text-ink-800"
-          >
-            <span className="text-clay-500 shrink-0">•</span>
-            {g}
-          </motion.li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
-
-/**
- * KI-Einschätzung. Wird von allen drei Auswertungen genutzt – der einzige
- * Unterschied ist der Loader und wie das Profil-Feld heißt.
- */
-function InsightPanel({ title, hint, button, loadingLabel, loader, profileField }) {
-  const [insights, setInsights] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function load() {
-    setBusy(true);
-    setError("");
-    try {
-      setInsights(await loader());
-    } catch (e) {
-      setError(e.message || "Analyse fehlgeschlagen.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Section title={title} hint={hint}>
-      {error && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-3 py-2 mb-3">
-          {error}
-        </div>
-      )}
-      <AnimatePresence mode="wait">
-        {!insights ? (
-          <motion.button
-            key="btn"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            onClick={load}
-            disabled={busy}
-            className="w-full rounded-xl bg-clay-500 text-white font-medium py-3 hover:bg-clay-600 active:scale-[0.99] transition disabled:opacity-60 flex items-center justify-center gap-2"
-          >
-            {busy ? (
-              <>
-                <motion.span
-                  className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full"
-                  animate={{ rotate: 360 }}
-                  transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-                />
-                {loadingLabel}
-              </>
-            ) : (
-              button
-            )}
-          </motion.button>
-        ) : (
-          <motion.div
-            key="result"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="space-y-5"
-          >
-            <ScoreRing score={insights.score} label="Ausgewogenheit" />
-
-            <div className="text-center">
-              <p className="font-medium text-ink-900">{insights.headline}</p>
-              {insights[profileField] && (
-                <span className="inline-block mt-2 text-xs bg-sand-100 text-ink-700 rounded-full px-3 py-1">
-                  {insights[profileField]}
-                </span>
-              )}
-            </div>
-
-            <p className="text-sm text-ink-800 leading-relaxed bg-sand-100 rounded-xl p-4">
-              {insights.summary}
-            </p>
-
-            {insights.strengths?.length > 0 && (
-              <div>
-                <h4 className="text-xs font-semibold text-emerald-600 uppercase tracking-wide mb-2">
-                  Stärken
-                </h4>
-                <ul className="space-y-1.5">
-                  {insights.strengths.map((s, i) => (
-                    <li key={i} className="text-sm text-ink-800 flex gap-2">
-                      <span className="text-emerald-600 shrink-0">+</span>
-                      {s}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {insights.weaknesses?.length > 0 && (
-              <div>
-                <h4 className="text-xs font-semibold text-clay-600 uppercase tracking-wide mb-2">
-                  Schwächen
-                </h4>
-                <ul className="space-y-1.5">
-                  {insights.weaknesses.map((w, i) => (
-                    <li key={i} className="text-sm text-ink-800 flex gap-2">
-                      <span className="text-clay-600 shrink-0">−</span>
-                      {w}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {insights.next_steps?.length > 0 && (
-              <div>
-                <h4 className="text-xs font-semibold text-ink-900 uppercase tracking-wide mb-2">
-                  Nächste Schritte
-                </h4>
-                <ol className="space-y-1.5">
-                  {insights.next_steps.map((n, i) => (
-                    <li key={i} className="text-sm text-ink-800 flex gap-2.5">
-                      <span className="shrink-0 w-5 h-5 rounded-full bg-clay-500 text-white text-xs flex items-center justify-center font-medium">
-                        {i + 1}
-                      </span>
-                      {n}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-
-            <button
-              onClick={load}
-              disabled={busy}
-              className="w-full rounded-xl border border-sand-200 text-ink-700 font-medium py-2.5 hover:bg-sand-100 transition disabled:opacity-60"
-            >
-              {busy ? "Analysiere …" : "Neu analysieren"}
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </Section>
-  );
-}
-
-function WardrobeAnalytics() {
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    api
-      .getStats()
-      .then(setStats)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <Spinner />;
-
-  if (stats?.empty) {
-    return (
-      <EmptyState
-        icon="📊"
-        title="Noch keine Daten"
-        text="Sobald du Kleidungsstücke erfasst hast, findest du hier die Auswertung deiner Garderobe."
-      />
-    );
-  }
-
-  return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-      {error && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">{error}</div>
-      )}
-
-      {/* Kennzahlen */}
-      <div className="grid grid-cols-2 gap-3">
-        <StatCard label="Teile insgesamt" value={stats.total_pieces} sub={`${stats.total_entries} Einträge`} accent />
-        <StatCard
-          label="Outfit-Kombinationen"
-          value={stats.combinations > 999 ? `${(stats.combinations / 1000).toFixed(1)}k` : stats.combinations}
-          sub="Oberteil × Unterteil × Schuhe"
-        />
-        <StatCard label="Verschiedene Kategorien" value={stats.diversity.categories} />
-        <StatCard label="Neue Teile (30 Tage)" value={stats.recent_30d} />
-      </div>
-
-      <GapsSection gaps={stats.gaps} hint="Rechnerisch erkannte Lücken" />
-
-      {/* Farbpalette */}
-      <Section
-        title="Farbpalette"
-        hint={`${stats.neutral_share}% deiner Teile sind neutrale Farben`}
-      >
-        <ColorBar colors={stats.colors} />
-      </Section>
-
-      {/* Outfit-Rollen */}
-      <Section title="Verteilung nach Outfit-Rolle" hint="Ausgewogenheit zwischen Ober-, Unterteilen und Schuhen">
-        <BarList data={stats.slots} />
-      </Section>
-
-      {/* Saison */}
-      <Section title="Saison-Abdeckung" hint="Wie gut bist du für jede Jahreszeit ausgestattet?">
-        <SeasonRings seasons={stats.seasons} totalPieces={stats.total_pieces} />
-      </Section>
-
-      {/* Kategorien */}
-      <Section title="Top-Kategorien">
-        <BarList data={stats.categories} />
-      </Section>
-
-      {/* Stil & Anlass */}
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Stile">
-          <BarList data={stats.styles} emptyText="Noch keine Stile erfasst" />
-        </Section>
-        <Section title="Anlässe">
-          <BarList data={stats.occasions} emptyText="Noch keine Anlässe erfasst" />
-        </Section>
-      </div>
-
-      {/* Materialien & Marken */}
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Materialien">
-          <BarList data={stats.materials} emptyText="Noch keine Materialien erfasst" />
-        </Section>
-        <Section title="Marken">
-          <BarList data={stats.brands} emptyText="Noch keine Marken erfasst" />
-        </Section>
-      </div>
-
-      {/* Duplikate */}
-      {stats.duplicates?.length > 0 && (
-        <Section title="Häufungen" hint="Davon hast du auffällig viel">
-          <div className="flex flex-wrap gap-2">
-            {stats.duplicates.map((d, i) => (
-              <span
-                key={i}
-                className="text-sm bg-sand-100 text-ink-800 rounded-full px-3 py-1.5"
-              >
-                {d.count}× {d.color} {d.category}
-              </span>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {/* Datenqualität */}
-      <Section title="Datenqualität" hint="Je vollständiger, desto besser die KI-Empfehlungen">
-        <div className="flex items-center gap-4">
-          <div className="flex-1 h-2 bg-sand-100 rounded-full overflow-hidden">
-            <motion.div
-              className="h-full bg-clay-500 rounded-full"
-              initial={{ width: 0 }}
-              animate={{ width: `${stats.completeness}%` }}
-              transition={{ duration: 0.7 }}
-            />
-          </div>
-          <span className="text-sm font-semibold text-ink-900 tabular-nums">
-            {stats.completeness}%
-          </span>
-        </div>
-      </Section>
-
-
-      <InsightPanel
-        title="KI-Einschätzung"
-        hint="Ehrliche Bewertung deiner Garderobe durch Gemini"
-        button="✦ Garderobe analysieren"
-        loadingLabel="Analysiere deine Garderobe …"
-        loader={() => api.getInsights()}
-        profileField="style_profile"
-      />
-    </motion.div>
-  );
-}
-
-// ══════════════════════════════════════════════════════════════
-//  Uhren
-// ══════════════════════════════════════════════════════════════
+// Die Analyse als Stilbericht: oben die drei wichtigsten Zahlen, dann was auffällt, dann
+// Kapitel mit je einem Satz und einer ruhigen Grafik. Am Ende das Urteil des Stylisten.
 
 function money(value, currency = "EUR") {
   if (value === null || value === undefined) return "–";
   try {
-    return new Intl.NumberFormat("de-DE", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(value);
+    return new Intl.NumberFormat("de-DE", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
   } catch {
     return `${value} ${currency}`;
   }
@@ -352,172 +23,224 @@ function money(value, currency = "EUR") {
 function formatDate(value) {
   if (!value) return "";
   try {
-    return new Date(value).toLocaleDateString("de-DE", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
+    return new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
   } catch {
     return "";
   }
 }
 
-function WatchAnalytics() {
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+/** "A, B und C" */
+function joinAnd(list) {
+  if (!list?.length) return "";
+  if (list.length === 1) return list[0];
+  return `${list.slice(0, -1).join(", ")} und ${list[list.length - 1]}`;
+}
 
+function useStats(loader) {
+  const [state, setState] = useState({ stats: null, loading: true, error: "" });
   useEffect(() => {
-    api
-      .getWatchStats()
-      .then(setStats)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
+    let alive = true;
+    loader()
+      .then((stats) => alive && setState({ stats, loading: false, error: "" }))
+      .catch((e) => alive && setState({ stats: null, loading: false, error: e.message || "Die Auswertung konnte nicht geladen werden." }));
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return state;
+}
 
-  if (loading) return <Spinner />;
+function Loading() {
+  return (
+    <div className="py-24">
+      <div className="relative mx-auto h-px w-40 overflow-hidden bg-hairline">
+        <motion.span className="absolute inset-y-0 w-1/3 bg-ink-900" animate={{ x: ["-100%", "300%"] }} transition={{ repeat: Infinity, duration: 1.4, ease: "easeInOut" }} />
+      </div>
+      <p className="mt-4 text-center font-display text-[18px] italic text-ink-700">Der Bericht wird geschrieben …</p>
+    </div>
+  );
+}
 
-  if (stats?.empty) {
-    return (
-      <EmptyState
-        icon="⌚"
-        title="Noch keine Uhren"
-        text="Sobald du Uhren erfasst hast, siehst du hier Stilverteilung, Sammlungswert und fällige Services."
-      />
-    );
-  }
+function Empty({ icon: Icon, title, text }) {
+  return (
+    <div className="py-20 text-center">
+      <Icon size={30} strokeWidth={1.3} className="mx-auto text-muted" />
+      <h3 className="mt-4 font-display text-[26px] font-semibold text-ink-900">{title}</h3>
+      <p className="mx-auto mt-1 max-w-xs text-[14px] leading-relaxed text-muted">{text}</p>
+    </div>
+  );
+}
+
+function ErrorNote({ text }) {
+  return <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13.5px] text-clay-600">{text}</p>;
+}
+
+function Report({ children }) {
+  return <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-9 pb-6">{children}</motion.div>;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  Kleidung
+// ══════════════════════════════════════════════════════════════
+
+/** Ein Satz dazu, wie die Rollen zueinander stehen – meist fehlt es bei den Schuhen. */
+function roleNote(slots) {
+  const get = (label) => slots?.find((s) => s.label === label)?.count || 0;
+  const tops = get("Oberteil");
+  const bottoms = get("Unterteil");
+  const shoes = get("Schuhe");
+  if (!tops) return null;
+  if (shoes && shoes * 6 <= tops) return `Nur ${shoes} Paar Schuhe für ${tops} Oberteile – hier entscheidet sich, wie viele Looks wirklich gehen.`;
+  if (bottoms && bottoms * 4 <= tops) return `${tops} Oberteile, aber nur ${bottoms} Unterteile – ein paar Hosen mehr vervielfachen die Looks.`;
+  return "Oberteile, Unterteile und Schuhe stehen in einem guten Verhältnis.";
+}
+
+function seasonNote(seasons, total) {
+  if (!seasons?.length || !total) return null;
+  const sorted = [...seasons].sort((a, b) => a.count - b.count);
+  const weakest = sorted[0];
+  const strongest = sorted[sorted.length - 1];
+  if (strongest.count - weakest.count < total * 0.1) return "Du bist das ganze Jahr über gleich gut ausgestattet.";
+  return `Am stärksten im ${strongest.label}, am dünnsten im ${weakest.label}.`;
+}
+
+function WardrobeReport() {
+  const { stats, loading, error } = useStats(api.getStats);
+  if (loading) return <Loading />;
+  if (error) return <ErrorNote text={error} />;
+  if (stats?.empty) return <Empty icon={ChartPie} title="Noch keine Daten" text="Sobald du Kleidungsstücke erfasst hast, steht hier der Bericht zu deiner Garderobe." />;
+
+  const findings = [
+    ...(stats.gaps || []),
+    ...(stats.duplicates || []).filter((d) => d.count >= 4).slice(0, 3).map((d) => `${d.category} in ${d.color}: ${d.count} Stück – davon hast du auffällig viel.`),
+    ...(stats.recent_30d > 0 ? [`${stats.recent_30d} ${stats.recent_30d === 1 ? "neues Teil" : "neue Teile"} in den letzten 30 Tagen.`] : []),
+  ];
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-4"
-    >
-      {error && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">
-          {error}
-        </div>
+    <Report>
+      <KeyFigures
+        items={[
+          { label: "Teile", value: num(stats.total_pieces), sub: `${num(stats.total_entries)} Einträge` },
+          { label: "Looks", value: num(stats.combinations), sub: "kombinierbar" },
+          { label: "Vollständig", value: num(stats.completeness), unit: "%", sub: "der Angaben" },
+        ]}
+      />
+
+      {findings.length > 0 && (
+        <ReportSection title="Das fällt auf">
+          <Findings items={findings} />
+        </ReportSection>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <StatCard
-          label="Uhren in der Sammlung"
-          value={stats.total}
-          sub={`${stats.diversity.styles} verschiedene Stile`}
-          accent
-        />
-        <StatCard
-          label="Sammlungswert"
-          value={stats.total_value !== null ? money(stats.total_value) : "–"}
-          sub={
-            stats.value_change !== null
-              ? `${stats.value_change >= 0 ? "+" : ""}${money(stats.value_change)} zum Kaufpreis`
-              : "Kaufpreise ergänzen für Vergleich"
-          }
-        />
-        <StatCard
-          label="Ø Durchmesser"
-          value={stats.avg_diameter ? `${stats.avg_diameter} mm` : "–"}
-          sub={
-            stats.smallest_diameter && stats.largest_diameter
-              ? `${stats.smallest_diameter}–${stats.largest_diameter} mm`
-              : null
-          }
-        />
-        <StatCard label="Verschiedene Marken" value={stats.diversity.brands} />
-      </div>
+      <ReportSection title="Deine Farben" note={`${stats.neutral_share} % deiner Teile sind neutral.`}>
+        <SwatchBook colors={stats.colors} />
+      </ReportSection>
 
-      {/* Handgelenk-Einschätzung, sobald das Maß im Profil steht */}
-      {stats.wrist_advice && (
-        <Section title="An deinem Handgelenk" hint="Rechnerisch, ohne KI">
-          <p className="text-sm text-ink-800">{stats.wrist_advice}</p>
-        </Section>
+      <ReportSection title="Wofür du gerüstet bist" note={roleNote(stats.slots)}>
+        <ProportionBar data={stats.slots} />
+      </ReportSection>
+
+      <ReportSection title="Durchs Jahr" note={seasonNote(stats.seasons, stats.total_pieces)}>
+        <SeasonColumns seasons={stats.seasons} total={stats.total_pieces} />
+      </ReportSection>
+
+      <ReportSection title="Was im Schrank hängt" note={`${num(stats.diversity?.categories)} verschiedene Kategorien.`}>
+        <RankedList data={stats.categories} />
+      </ReportSection>
+
+      <ReportSection title="Stil und Anlass">
+        <RankedPair left={{ title: "Stile", data: stats.styles }} right={{ title: "Anlässe", data: stats.occasions }} />
+      </ReportSection>
+
+      <ReportSection title="Stoffe und Marken">
+        <RankedPair left={{ title: "Materialien", data: stats.materials }} right={{ title: "Marken", data: stats.brands }} />
+      </ReportSection>
+
+      <StylistVerdict
+        subject="deine Garderobe"
+        button="Garderobe beurteilen"
+        loadingLabel="Der Stylist sieht sich alles an …"
+        loader={() => api.getInsights()}
+        profileField="style_profile"
+      />
+    </Report>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════
+//  Uhren
+// ══════════════════════════════════════════════════════════════
+
+function WatchReport() {
+  const { stats, loading, error } = useStats(api.getWatchStats);
+  if (loading) return <Loading />;
+  if (error) return <ErrorNote text={error} />;
+  if (stats?.empty) return <Empty icon={Watch} title="Noch keine Uhren" text="Sobald du Uhren erfasst hast, stehen hier Stil, Sammlungswert und fällige Services." />;
+
+  const hasValue = stats.total_value !== null && stats.total_value !== undefined;
+  const findings = [...(stats.wrist_advice ? [stats.wrist_advice] : []), ...(stats.gaps || [])];
+  const service = (stats.service_soon || []).map((s) => ({
+    key: `s${s.id}`,
+    title: s.name,
+    value: `${s.overdue ? "überfällig seit" : "fällig"} ${formatDate(s.due_date)}`,
+    alert: s.overdue,
+  }));
+  const warranty = (stats.warranty_active || []).map((w) => ({ key: `w${w.id}`, title: w.name, value: `bis ${formatDate(w.until)}` }));
+
+  return (
+    <Report>
+      <KeyFigures
+        items={[
+          { label: "Uhren", value: num(stats.total), sub: `${num(stats.diversity?.brands)} Marken` },
+          { label: "Ø Gehäuse", value: stats.avg_diameter ? num(stats.avg_diameter, 1) : "–", unit: stats.avg_diameter ? "mm" : null, sub: stats.smallest_diameter && stats.largest_diameter ? `${num(stats.smallest_diameter)}–${num(stats.largest_diameter)} mm` : null },
+          hasValue
+            ? { label: "Wert", value: money(stats.total_value), sub: stats.value_change != null ? `${stats.value_change >= 0 ? "+" : ""}${money(stats.value_change)} zum Kauf` : null }
+            : { label: "Stile", value: num(stats.diversity?.styles) },
+        ]}
+      />
+
+      {findings.length > 0 && (
+        <ReportSection title="Das fällt auf">
+          <Findings items={findings} />
+        </ReportSection>
       )}
 
-      {/* Service ist der Punkt, an dem eine Sammlung real Geld kostet */}
-      {stats.service_soon?.length > 0 && (
-        <Section title="Service" hint="Fällig oder in den nächsten sechs Monaten">
-          <div className="space-y-2">
-            {stats.service_soon.map((s) => (
-              <div
-                key={s.id}
-                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ${
-                  s.overdue ? "bg-clay-500/10" : "bg-sand-100"
-                }`}
-              >
-                <span className="text-sm text-ink-900 truncate">{s.name}</span>
-                <span
-                  className={`text-xs flex-shrink-0 ${
-                    s.overdue ? "text-clay-600 font-medium" : "text-ink-700/60"
-                  }`}
-                >
-                  {s.overdue ? "überfällig seit " : "fällig "}
-                  {formatDate(s.due_date)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </Section>
+      {service.length > 0 && (
+        <ReportSection title="Service" note="Fällig oder in den nächsten sechs Monaten.">
+          <StatusRows rows={service} />
+        </ReportSection>
       )}
 
-      {stats.warranty_active?.length > 0 && (
-        <Section title="Garantie läuft noch">
-          <div className="flex flex-wrap gap-2">
-            {stats.warranty_active.map((w) => (
-              <span
-                key={w.id}
-                className="text-sm bg-emerald-500/10 text-emerald-700 rounded-full px-3 py-1.5"
-              >
-                {w.name} · bis {formatDate(w.until)}
-              </span>
-            ))}
-          </div>
-        </Section>
+      {warranty.length > 0 && (
+        <ReportSection title="Garantie läuft noch">
+          <StatusRows rows={warranty} />
+        </ReportSection>
       )}
 
-      <GapsSection gaps={stats.gaps} hint="Wo die Sammlung noch Luft hat" />
+      <ReportSection title="Für welche Gelegenheit">
+        <RankedPair left={{ title: "Uhrentypen", data: stats.styles }} right={{ title: "Anlässe", data: stats.occasions }} />
+      </ReportSection>
 
-      <Section title="Uhrentypen" hint="Wie breit die Sammlung aufgestellt ist">
-        <BarList data={stats.styles} emptyText="Noch keine Typen erfasst" />
-      </Section>
+      <ReportSection title="Marken und Werke">
+        <RankedPair left={{ title: "Marken", data: stats.brands }} right={{ title: "Werke", data: stats.movements }} />
+      </ReportSection>
 
-      <Section title="Anlässe" hint="Welche Gelegenheiten abgedeckt sind">
-        <BarList data={stats.occasions} emptyText="Noch keine Anlässe erfasst" />
-      </Section>
-
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Marken">
-          <BarList data={stats.brands} emptyText="Noch keine Marken erfasst" />
-        </Section>
-        <Section title="Werke">
-          <BarList data={stats.movements} emptyText="Noch keine Werke erfasst" />
-        </Section>
-      </div>
-
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Gehäusematerialien">
-          <BarList data={stats.case_materials} emptyText="Noch nichts erfasst" />
-        </Section>
-        <Section title="Armbänder">
-          <BarList data={stats.band_materials} emptyText="Noch nichts erfasst" />
-        </Section>
-      </div>
+      <ReportSection title="Gehäuse und Band">
+        <RankedPair left={{ title: "Gehäuse", data: stats.case_materials }} right={{ title: "Armbänder", data: stats.band_materials }} />
+      </ReportSection>
 
       {stats.complications?.length > 0 && (
-        <Section title="Funktionen" hint="Was deine Uhren können">
-          <BarList data={stats.complications} />
-        </Section>
+        <ReportSection title="Was deine Uhren können">
+          <RankedList data={stats.complications} />
+        </ReportSection>
       )}
 
-      <InsightPanel
-        title="KI-Einschätzung"
-        hint="Ehrliche Bewertung deiner Uhrensammlung durch Gemini"
-        button="✦ Sammlung analysieren"
-        loadingLabel="Analysiere deine Uhren …"
+      <StylistVerdict
+        subject="deine Uhren"
+        button="Sammlung beurteilen"
+        loadingLabel="Der Uhrmacher sieht sich alles an …"
         loader={() => api.getWatchInsights()}
         profileField="collection_profile"
       />
-    </motion.div>
+    </Report>
   );
 }
 
@@ -525,188 +248,100 @@ function WatchAnalytics() {
 //  Düfte
 // ══════════════════════════════════════════════════════════════
 
-function FragranceAnalytics() {
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+function FragranceReport() {
+  const { stats, loading, error } = useStats(api.getFragranceStats);
+  if (loading) return <Loading />;
+  if (error) return <ErrorNote text={error} />;
+  if (stats?.empty) return <Empty icon={Droplets} title="Noch keine Düfte" text="Sobald du Düfte erfasst hast, stehen hier dein Duftprofil, die Jahreszeiten und was bald nachgekauft werden will." />;
 
-  useEffect(() => {
-    api
-      .getFragranceStats()
-      .then(setStats)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <Spinner />;
-
-  if (stats?.empty) {
-    return (
-      <EmptyState
-        icon="🧴"
-        title="Noch keine Düfte"
-        text="Sobald du Düfte erfasst hast, siehst du hier dein Duftprofil, die Saison-Abdeckung und Nachkauf-Hinweise."
-      />
-    );
-  }
+  const lowStock = (stats.low_stock || []).map((f) => ({ key: `l${f.id}`, title: f.name, sub: f.brand, value: `${f.fill_level} % übrig`, alert: true }));
+  const expiring = (stats.expiring || []).map((f) => ({
+    key: `e${f.id}`,
+    title: f.name,
+    value: `${f.expired ? "überschritten seit" : "bis"} ${formatDate(f.expires_at)}`,
+    alert: f.expired,
+  }));
+  const signature = (stats.notes || []).slice(0, 2).map((n) => n.label);
+  const base = (stats.base_notes || []).slice(0, 3).map((n) => n.label);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-4"
-    >
-      {error && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">
-          {error}
-        </div>
+    <Report>
+      <KeyFigures
+        items={[
+          { label: "Düfte", value: num(stats.total), sub: `${num(stats.total_bottles)} Flakons` },
+          { label: "Familien", value: num(stats.diversity?.families), sub: `${num(stats.diversity?.notes)} Noten` },
+          stats.total_spend != null
+            ? { label: "Investiert", value: money(stats.total_spend), sub: stats.total_ml ? `${num(stats.total_ml)} ml` : null }
+            : { label: "Volumen", value: stats.total_ml ? num(stats.total_ml) : "–", unit: stats.total_ml ? "ml" : null },
+        ]}
+      />
+
+      {stats.gaps?.length > 0 && (
+        <ReportSection title="Das fällt auf">
+          <Findings items={stats.gaps} />
+        </ReportSection>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <StatCard
-          label="Düfte in der Sammlung"
-          value={stats.total}
-          sub={`${stats.total_bottles} Flakons`}
-          accent
-        />
-        <StatCard
-          label="Duftfamilien"
-          value={stats.diversity.families}
-          sub={`${stats.diversity.notes} verschiedene Noten`}
-        />
-        <StatCard
-          label="Gesamtvolumen"
-          value={stats.total_ml ? `${stats.total_ml} ml` : "–"}
-        />
-        <StatCard
-          label="Investiert"
-          value={stats.total_spend !== null ? money(stats.total_spend) : "–"}
-        />
-      </div>
-
-      {/* Nachkauf: das ist der praktische Alltagswert der Sammlung */}
-      {stats.low_stock?.length > 0 && (
-        <Section title="Wird knapp" hint="Unter 15 Prozent Füllstand">
-          <div className="space-y-2">
-            {stats.low_stock.map((f) => (
-              <div
-                key={f.id}
-                className="flex items-center gap-3 rounded-xl bg-clay-500/10 px-3 py-2.5"
-              >
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-ink-900 truncate">{f.name}</p>
-                  {f.brand && (
-                    <p className="text-xs text-ink-700/50 truncate">{f.brand}</p>
-                  )}
-                </div>
-                <span className="text-xs font-medium text-clay-600 flex-shrink-0 tabular-nums">
-                  {f.fill_level} %
-                </span>
-              </div>
-            ))}
-          </div>
-        </Section>
+      {lowStock.length > 0 && (
+        <ReportSection title="Wird knapp" note="Unter 15 Prozent Füllstand.">
+          <StatusRows rows={lowStock} />
+        </ReportSection>
       )}
 
-      {stats.expiring?.length > 0 && (
-        <Section
-          title="Haltbarkeit"
-          hint="Geöffnete Flakons, die kippen oder bald kippen"
+      {expiring.length > 0 && (
+        <ReportSection title="Haltbarkeit" note="Geöffnete Flakons, die kippen oder bald kippen.">
+          <StatusRows rows={expiring} />
+        </ReportSection>
+      )}
+
+      {stats.notes?.length > 0 && (
+        <ReportSection
+          title="Deine Noten"
+          note={signature.length ? `Deine Handschrift: ${joinAnd(signature)}.${base.length ? ` In der Basis: ${joinAnd(base)}.` : ""}` : null}
         >
-          <div className="space-y-2">
-            {stats.expiring.map((f) => (
-              <div
-                key={f.id}
-                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ${
-                  f.expired ? "bg-clay-500/10" : "bg-sand-100"
-                }`}
-              >
-                <span className="text-sm text-ink-900 truncate">{f.name}</span>
-                <span
-                  className={`text-xs flex-shrink-0 ${
-                    f.expired ? "text-clay-600 font-medium" : "text-ink-700/60"
-                  }`}
-                >
-                  {f.expired ? "überschritten seit " : "bis "}
-                  {formatDate(f.expires_at)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </Section>
+          <WordCloud words={stats.notes} />
+        </ReportSection>
       )}
 
-      <GapsSection gaps={stats.gaps} hint="Lücken und Dopplungen im Duftprofil" />
-
-      <Section title="Saison-Abdeckung" hint="Wie gut jede Jahreszeit versorgt ist">
-        <SeasonRings seasons={stats.seasons} totalPieces={stats.total} />
-      </Section>
-
-      <Section title="Duftfamilien" hint="Dein Duftprofil auf einen Blick">
-        <BarList data={stats.families} emptyText="Noch keine Familien erfasst" />
-      </Section>
-
-      <Section title="Häufigste Noten" hint="Über alle Ebenen der Duftpyramide">
-        <BarList data={stats.notes} emptyText="Noch keine Noten erfasst" />
-      </Section>
-
-      {stats.base_notes?.length > 0 && (
-        <Section
-          title="Basisnoten"
-          hint="Die Basis bestimmt, wie ein Duft in Erinnerung bleibt"
-        >
-          <BarList data={stats.base_notes} />
-        </Section>
-      )}
-
-      {/* Dopplungen sind bei Düften der häufigste blinde Fleck */}
       {stats.duplicates?.length > 0 && (
-        <Section
-          title="Riecht ähnlich"
-          hint="Gleiche Familie mit überlappender Basis"
-        >
-          <div className="space-y-3">
-            {stats.duplicates.map((d, i) => (
-              <div key={i} className="rounded-xl bg-sand-100 px-3 py-2.5">
-                <p className="text-sm text-ink-900">
-                  {d.count}× {d.family}
+        <ReportSection title="Riecht ähnlich" note="Gleiche Familie, überlappende Basis.">
+          <ul className="space-y-4">
+            {stats.duplicates.map((d) => (
+              <li key={d.family} className="border-l-2 border-ink-900 pl-4">
+                <p className="font-display text-[19px] leading-snug text-ink-900">{joinAnd(d.names)}</p>
+                <p className="mt-0.5 text-[13.5px] text-muted">
+                  {d.count}× {d.family}{d.shared_notes?.length ? `, gemeinsam ${joinAnd(d.shared_notes)}` : ""}
                 </p>
-                <p className="text-xs text-ink-700/60 mt-0.5">
-                  {d.names.join(", ")} — gemeinsam: {d.shared_notes.join(", ")}
-                </p>
-              </div>
+              </li>
             ))}
-          </div>
-        </Section>
+          </ul>
+        </ReportSection>
       )}
 
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Anlässe">
-          <BarList data={stats.occasions} emptyText="Noch keine Anlässe erfasst" />
-        </Section>
-        <Section title="Tageszeiten">
-          <BarList data={stats.times} emptyText="Noch nichts erfasst" />
-        </Section>
-      </div>
+      <ReportSection title="Durchs Jahr" note={seasonNote(stats.seasons, stats.total)}>
+        <SeasonColumns seasons={stats.seasons} total={stats.total} unit="Düfte" />
+      </ReportSection>
 
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Häuser">
-          <BarList data={stats.brands} emptyText="Noch keine Häuser erfasst" />
-        </Section>
-        <Section title="Konzentrationen">
-          <BarList data={stats.concentrations} emptyText="Noch nichts erfasst" />
-        </Section>
-      </div>
+      <ReportSection title="Duftfamilien">
+        <RankedList data={stats.families} />
+      </ReportSection>
 
-      <InsightPanel
-        title="KI-Einschätzung"
-        hint="Ehrliche Bewertung deiner Duftsammlung durch Gemini"
-        button="✦ Sammlung analysieren"
-        loadingLabel="Analysiere deine Düfte …"
+      <ReportSection title="Wann du sie trägst">
+        <RankedPair left={{ title: "Anlässe", data: stats.occasions }} right={{ title: "Tageszeiten", data: stats.times }} />
+      </ReportSection>
+
+      <ReportSection title="Häuser und Konzentrationen">
+        <RankedPair left={{ title: "Häuser", data: stats.brands }} right={{ title: "Konzentrationen", data: stats.concentrations }} />
+      </ReportSection>
+
+      <StylistVerdict
+        subject="deine Düfte"
+        button="Sammlung beurteilen"
+        loadingLabel="Der Parfümeur riecht sich durch …"
         loader={() => api.getFragranceInsights()}
         profileField="collection_profile"
       />
-    </motion.div>
+    </Report>
   );
 }
 
@@ -714,97 +349,70 @@ function FragranceAnalytics() {
 //  Accessoires
 // ══════════════════════════════════════════════════════════════
 
-function AccessoryAnalytics() {
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+function AccessoryReport() {
+  const { stats, loading, error } = useStats(api.getAccessoryStats);
+  if (loading) return <Loading />;
+  if (error) return <ErrorNote text={error} />;
+  if (stats?.empty) return <Empty icon={Gem} title="Noch keine Accessoires" text="Sobald du Schmuck, Taschen oder Brillen erfasst hast, steht hier ihr Bericht." />;
 
-  useEffect(() => {
-    api
-      .getAccessoryStats()
-      .then(setStats)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <Spinner />;
-
-  if (stats?.empty) {
-    return (
-      <EmptyState
-        icon="💎"
-        title="Noch keine Accessoires"
-        text="Sobald du Schmuck, Taschen oder Brillen erfasst hast, siehst du hier die Verteilung und Analyse."
-      />
-    );
-  }
+  const groups = stats.groups?.map((g) => ({ ...g, share: g.share ?? Math.round((g.count / (stats.total || 1)) * 100) }));
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-4"
-    >
-      {error && (
-        <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">{error}</div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <StatCard label="Accessoires gesamt" value={stats.total} accent />
-        <StatCard label="Verschiedene Marken" value={stats.diversity?.brands ?? stats.brands?.length ?? 0} />
-      </div>
+    <Report>
+      <KeyFigures
+        items={[
+          { label: "Accessoires", value: num(stats.total) },
+          { label: "Marken", value: num(stats.diversity?.brands ?? stats.brands?.length ?? 0) },
+        ]}
+      />
 
       {stats.needs_review > 0 && (
-        <div className="rounded-2xl bg-amber-400/10 px-4 py-3">
-          <p className="text-sm text-ink-800">
-            {stats.needs_review} {stats.needs_review === 1 ? "Eintrag wartet" : "Einträge warten"} noch auf die KI-Erfassung.
-          </p>
-        </div>
+        <p className="font-display text-[18px] italic text-ink-700">
+          {stats.needs_review} {stats.needs_review === 1 ? "Eintrag wartet" : "Einträge warten"} noch auf die Erfassung.
+        </p>
       )}
 
-      <Section title="Nach Gruppe">
-        <BarList data={stats.groups} emptyText="Noch nichts erfasst" />
-      </Section>
+      {groups?.length > 0 && (
+        <ReportSection title="Was du trägst">
+          <ProportionBar data={groups} />
+        </ReportSection>
+      )}
 
-      <Section title="Typen" hint="Die häufigsten Arten">
-        <BarList data={stats.types} emptyText="Noch nichts erfasst" />
-      </Section>
+      <ReportSection title="Die häufigsten Arten">
+        <RankedList data={stats.types} />
+      </ReportSection>
 
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Marken">
-          <BarList data={stats.brands} emptyText="Noch keine Marken" />
-        </Section>
-        <Section title="Materialien">
-          <BarList data={stats.materials} emptyText="Noch nichts erfasst" />
-        </Section>
-      </div>
+      <ReportSection title="Marken und Materialien">
+        <RankedPair left={{ title: "Marken", data: stats.brands }} right={{ title: "Materialien", data: stats.materials }} />
+      </ReportSection>
 
-      <div className="grid sm:grid-cols-2 gap-4">
-        <Section title="Stile">
-          <BarList data={stats.styles} emptyText="Noch nichts erfasst" />
-        </Section>
-        <Section title="Anlässe">
-          <BarList data={stats.occasions} emptyText="Noch nichts erfasst" />
-        </Section>
-      </div>
-    </motion.div>
+      <ReportSection title="Stil und Anlass">
+        <RankedPair left={{ title: "Stile", data: stats.styles }} right={{ title: "Anlässe", data: stats.occasions }} />
+      </ReportSection>
+    </Report>
   );
 }
 
 // ══════════════════════════════════════════════════════════════
-//  Umschalter über den drei Auswertungen
+//  Seite
 // ══════════════════════════════════════════════════════════════
 
 const VIEWS = [
-  { id: "wardrobe", label: "Kleidung", icon: "👕" },
-  { id: "watches", label: "Uhren", icon: "⌚" },
-  { id: "accessories", label: "Accessoires", icon: "💎" },
-  { id: "fragrances", label: "Düfte", icon: "🧴" },
+  { id: "wardrobe", label: "Kleidung" },
+  { id: "watches", label: "Uhren" },
+  { id: "accessories", label: "Accessoires" },
+  { id: "fragrances", label: "Düfte" },
 ];
+
+const SUBTITLE = {
+  wardrobe: "Was deine Garderobe über dich erzählt.",
+  watches: "Was deine Uhren über dich erzählen.",
+  accessories: "Was deine Accessoires über dich erzählen.",
+  fragrances: "Was deine Düfte über dich erzählen.",
+};
 
 export default function Analytics({ hasWatches = false, hasFragrances = false, hasAccessories = false }) {
   const [view, setView] = useState("wardrobe");
-
   const available = VIEWS.filter(
     (v) =>
       v.id === "wardrobe" ||
@@ -815,42 +423,27 @@ export default function Analytics({ hasWatches = false, hasFragrances = false, h
 
   return (
     <div>
+      <header className="mb-5">
+        <p className="label-caps text-muted">Analyse</p>
+        <h2 className="mt-1 font-display text-[34px] font-semibold leading-none text-ink-900">Dein Stilbericht</h2>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.p key={view} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="mt-2 font-display text-[17px] italic text-ink-700">
+            {SUBTITLE[view]}
+          </motion.p>
+        </AnimatePresence>
+      </header>
+
       {available.length > 1 && (
-        <div className="relative flex bg-sand-100 rounded-2xl p-1 mb-5">
-          {available.map((v) => {
-            const active = view === v.id;
-            return (
-              <button
-                key={v.id}
-                onClick={() => setView(v.id)}
-                className="relative flex-1 py-2 rounded-xl text-sm font-medium z-10"
-              >
-                {active && (
-                  <motion.div
-                    layoutId="analytics-pill"
-                    className="absolute inset-0 bg-white rounded-xl shadow-sm"
-                    transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                  />
-                )}
-                <span
-                  className={`relative flex items-center justify-center gap-1.5 ${
-                    active ? "text-ink-900" : "text-ink-700/50"
-                  }`}
-                >
-                  <span className={active ? "" : "grayscale opacity-70"}>{v.icon}</span>
-                  {v.label}
-                </span>
-              </button>
-            );
-          })}
+        <div className="mb-6">
+          <DepartmentTabs kinds={available} kind={view} setKind={setView} counts={{}} />
         </div>
       )}
 
       <AnimatePresence mode="wait">
-        {view === "wardrobe" && <WardrobeAnalytics key="wardrobe" />}
-        {view === "watches" && <WatchAnalytics key="watches" />}
-        {view === "accessories" && <AccessoryAnalytics key="accessories" />}
-        {view === "fragrances" && <FragranceAnalytics key="fragrances" />}
+        {view === "wardrobe" && <WardrobeReport key="wardrobe" />}
+        {view === "watches" && <WatchReport key="watches" />}
+        {view === "accessories" && <AccessoryReport key="accessories" />}
+        {view === "fragrances" && <FragranceReport key="fragrances" />}
       </AnimatePresence>
     </div>
   );

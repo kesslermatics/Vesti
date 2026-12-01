@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from PIL import Image
+from PIL import Image, ImageOps
 from io import BytesIO
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy import Float
@@ -18,6 +18,8 @@ def _create_thumbnail(image_data: bytes, max_size: int = 400) -> bytes:
     """Erstellt ein verkleinertes JPEG-Thumbnail aus den Bilddaten."""
     try:
         img = Image.open(BytesIO(image_data))
+        # Handyfotos tragen ihre Drehung nur im EXIF; beim Neuspeichern ginge sie verloren
+        img = ImageOps.exif_transpose(img)
         # RGB konvertieren (falls RGBA/PNG)
         if img.mode in ("RGBA", "LA", "P"):
             bg = Image.new("RGB", img.size, (255, 255, 255))
@@ -47,6 +49,8 @@ def _compress_image(image_data: bytes, max_px: int = 1200, quality: int = 82) ->
     """
     try:
         img = Image.open(BytesIO(image_data))
+        # Handyfotos tragen ihre Drehung nur im EXIF; beim Neuspeichern ginge sie verloren
+        img = ImageOps.exif_transpose(img)
         # RGB konvertieren
         if img.mode in ("RGBA", "LA", "P"):
             bg = Image.new("RGB", img.size, (255, 255, 255))
@@ -498,6 +502,13 @@ class SavedOutfit(Base):
     # KI-generiertes Bewertungs-Ergebnis (gecacht, wird bei Bedarf neu erzeugt)
     ai_rating: Mapped[dict] = mapped_column(JSON, nullable=True)
 
+    # Die gespeicherte Anprobe des Looks (KI-Bild). "Neu anprobieren" ersetzt sie;
+    # das alte Bild raeumt register_cleanup in S3 auf.
+    tryon_image_data: Mapped[bytes | None] = deferred(mapped_column(S3Blob("outfits"), nullable=True))
+    tryon_image_mime: Mapped[str] = mapped_column(String(60), default="image/png")
+    has_tryon: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    tryon_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
@@ -529,5 +540,6 @@ register_cleanup(
         Watch, WatchImage,
         Fragrance, FragranceImage,
         Accessory, AccessoryImage,
+        SavedOutfit,
     ]
 )

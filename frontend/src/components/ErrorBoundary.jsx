@@ -29,19 +29,15 @@ export default class ErrorBoundary extends Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex flex-col items-center justify-center py-20 px-5 text-center">
-          <div className="text-4xl mb-4">⚠️</div>
-          <h2 className="text-base font-semibold text-ink-900 mb-1">
-            Hier ist etwas schiefgelaufen
-          </h2>
-          <p className="text-sm text-ink-700/60 max-w-xs mb-5">
-            {this.state.message || "Unbekannter Fehler"}
-          </p>
+        <div className="flex flex-col items-center px-5 py-20 text-center">
+          <p className="label-caps text-muted">Kleiner Zwischenfall</p>
+          <h2 className="mt-2 font-display text-[28px] font-semibold leading-tight text-ink-900">Hier ist etwas schiefgelaufen.</h2>
+          <p className="mt-2 max-w-xs text-[13.5px] leading-relaxed text-muted">{this.state.message || "Unbekannter Fehler"}</p>
           <button
             onClick={() => this.setState({ hasError: false, message: "" })}
-            className="rounded-xl bg-clay-500 text-white text-sm font-medium px-5 py-2.5 hover:bg-clay-600 transition"
+            className="mt-6 h-11 rounded-full bg-ink-900 px-6 text-[14px] font-medium text-paper"
           >
-            Nochmal versuchen
+            Noch einmal versuchen
           </button>
         </div>
       );

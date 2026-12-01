@@ -1,115 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { AlertTriangle, ArrowLeft, Check, Heart, Loader2, MoreHorizontal, Pencil, RefreshCw, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { AccessoryFields, FillLevelSlider, FragranceFields, WatchFields } from "./CollectionForm";
+import { Gallery, Menu, fadeUp } from "./ItemDetail";
 
-// ── Bild-Galerie: KI-Foto zuerst, dann die eigenen Aufnahmen ──
-function Gallery({ entry, label }) {
-  const baseUrls = entry.image_urls?.length ? entry.image_urls : [entry.image_url];
-  const baseThumbs = entry.thumbnail_urls?.length
-    ? entry.thumbnail_urls
-    : [entry.thumbnail_url || entry.image_url];
-
-  const urls = entry.has_ai_image ? [entry.ai_image_url, ...baseUrls] : baseUrls;
-  const thumbs = entry.has_ai_image
-    ? [entry.ai_thumbnail_url || entry.ai_image_url, ...baseThumbs]
-    : baseThumbs;
-
-  const [active, setActive] = useState(0);
-  useEffect(() => setActive(0), [entry.id, urls.length]);
-
-  const idx = Math.min(active, urls.length - 1);
-  const isAi = entry.has_ai_image && idx === 0;
-
-  return (
-    <div>
-      <div className="relative rounded-3xl overflow-hidden bg-ink-900/5 aspect-square">
-        <img
-          src={urls[idx]}
-          alt={label}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-        {isAi && (
-          <span className="absolute top-3 left-3 bg-clay-500/90 text-white text-[11px] font-medium rounded-full px-2.5 py-1 backdrop-blur-md shadow-sm">
-            ✨ In Szene gesetzt
-          </span>
-        )}
-        {urls.length > 1 && (
-          <span className="absolute bottom-3 right-3 bg-ink-900/50 text-white text-xs rounded-full px-2.5 py-1 backdrop-blur-md">
-            {idx + 1}/{urls.length}
-          </span>
-        )}
-      </div>
-
-      {urls.length > 1 && (
-        <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
-          {thumbs.map((t, i) => (
-            <button
-              key={t}
-              onClick={() => setActive(i)}
-              className={`relative h-16 w-16 flex-shrink-0 rounded-2xl overflow-hidden transition ${
-                i === idx ? "ring-2 ring-clay-500" : "opacity-60 hover:opacity-100"
-              }`}
-            >
-              <img src={t} alt={`Ansicht ${i + 1}`} className="w-full h-full object-cover" />
-              {entry.has_ai_image && i === 0 && (
-                <span className="absolute inset-x-0 bottom-0 bg-clay-500/80 text-white text-[8px] text-center leading-tight py-0.5">
-                  KI
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function GlassCard({ children, className = "" }) {
-  return (
-    <div
-      className={`rounded-3xl border border-white/40 bg-white/60 backdrop-blur-xl shadow-[0_4px_30px_rgba(0,0,0,0.05)] ${className}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-// Zeile in der Datentabelle. Leere Werte werden ausgelassen.
-function Row({ label, value }) {
-  if (value === null || value === undefined || value === "" ) return null;
-  return (
-    <div className="flex items-baseline justify-between gap-4 py-1.5">
-      <span className="text-xs text-ink-700/50 flex-shrink-0">{label}</span>
-      <span className="text-sm text-ink-900 text-right">{value}</span>
-    </div>
-  );
-}
-
-function Chips({ items }) {
-  if (!items?.length) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {items.map((i) => (
-        <span
-          key={i}
-          className="rounded-full bg-sand-100 text-ink-700/80 text-xs px-2.5 py-1"
-        >
-          {i}
-        </span>
-      ))}
-    </div>
-  );
-}
+// Die Produktseiten für Uhren, Düfte und Accessoires – im selben Aufbau wie die Kleidung:
+// großes Bild, Name in der Serifenschrift, die Daten auf einer ruhigen Karte, seltene
+// Aktionen im Menü oben rechts.
 
 function formatDate(value) {
   if (!value) return "";
   try {
-    return new Date(value).toLocaleDateString("de-DE", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
+    return new Date(value).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
   } catch {
     return "";
   }
@@ -118,60 +21,116 @@ function formatDate(value) {
 function money(value, currency = "EUR") {
   if (value === null || value === undefined || value === "") return "";
   try {
-    return new Intl.NumberFormat("de-DE", {
-      style: "currency",
-      currency: currency || "EUR",
-      maximumFractionDigits: 0,
-    }).format(value);
+    return new Intl.NumberFormat("de-DE", { style: "currency", currency: currency || "EUR", maximumFractionDigits: 0 }).format(value);
   } catch {
     return `${value} ${currency}`;
   }
 }
 
-// ══════════════════════════════════════════════════════════════
-//  Gemeinsames Detail-Gerüst
-// ══════════════════════════════════════════════════════════════
+const unit = (value, suffix) => (value || value === 0 ? `${String(value).replace(".", ",")} ${suffix}` : "");
+const list = (items) => (items?.length ? items.join(" · ") : "");
+const cap = (text) => (text ? String(text).charAt(0).toUpperCase() + String(text).slice(1) : text);
 
-function DetailShell({
-  entry,
-  title,
-  subtitle,
-  onClose,
-  onDeleted,
-  onUpdated,
-  children,
-  editFields: EditFields,
-  meta,
-  loadBrands,
-  onSave,
-  onReanalyze,
-  onGenerateImage,
-  onToggleFavorite,
-  onDeleteEntry,
+// ── Bausteine ─────────────────────────────────────────────────────────
+
+/** Bis zu drei Kennzahlen unter dem Namen, z. B. Durchmesser, Wasserdichte, Baujahr. */
+function Figures({ items }) {
+  const shown = items.filter((i) => i.value);
+  if (shown.length < 2) return null;
+  return (
+    <div className="grid divide-x divide-hairline border-y border-hairline" style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}>
+      {shown.map((item) => (
+        <div key={item.label} className="px-2 py-3.5 text-center">
+          <p className="whitespace-nowrap text-[22px] font-semibold leading-none tabular-nums text-ink-900">
+            {item.value}{item.unit && <span className="ml-1 text-[13px] font-medium text-ink-700">{item.unit}</span>}
+          </p>
+          <p className="label-caps mt-1.5 text-muted">{item.label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Das Datenblatt: Gruppen mit Überschrift, leere Werte fallen weg. */
+function SpecSheet({ groups }) {
+  const filled = groups.map((g) => ({ ...g, rows: g.rows.filter(([, v]) => v !== null && v !== undefined && v !== "") })).filter((g) => g.rows.length);
+  if (!filled.length) return null;
+  return (
+    <div className="rounded-[20px] border border-hairline bg-[#fbfaf7] px-5 py-2 shadow-[0_10px_30px_-18px_rgba(28,25,22,0.3)]">
+      {filled.map((group, gi) => (
+        <section key={group.title} className={gi ? "border-t border-hairline pt-3" : "pt-3"}>
+          <h3 className="label-caps text-ink-900">{group.title}</h3>
+          <dl className="mt-1 divide-y divide-hairline/70 pb-2">
+            {group.rows.map(([key, value]) => (
+              <div key={key} className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="flex-shrink-0 text-[13px] text-muted">{key}</dt>
+                <dd className="text-right text-[14.5px] text-ink-900">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Ein Hinweis, der Aufmerksamkeit braucht (Service fällig, Duft gekippt). */
+function Alert({ title, children }) {
+  return (
+    <div className="flex gap-3 rounded-2xl bg-clay-500/10 px-4 py-3.5">
+      <AlertTriangle size={17} className="mt-0.5 flex-shrink-0 text-clay-600" />
+      <div>
+        <p className="text-[14px] font-medium text-clay-600">{title}</p>
+        <p className="mt-0.5 text-[13px] leading-relaxed text-ink-800">{children}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Die eigene Notiz, wie mit der Hand dazugeschrieben. */
+function Note({ text }) {
+  if (!text) return null;
+  return (
+    <figure className="border-l-2 border-ink-900 pl-4">
+      <figcaption className="label-caps text-muted">Deine Notiz</figcaption>
+      <p className="mt-1 font-display text-[19px] italic leading-snug text-ink-800">{text}</p>
+    </figure>
+  );
+}
+
+/** Eine Einschätzung in Serif, z. B. "An deinem Handgelenk". */
+function Remark({ title, text }) {
+  if (!text) return null;
+  return (
+    <div>
+      <p className="label-caps text-muted">{title}</p>
+      <p className="mt-1 text-[15px] leading-relaxed text-ink-800">{text}</p>
+    </div>
+  );
+}
+
+// ── Gemeinsames Gerüst ────────────────────────────────────────────────
+
+function ProductPage({
+  entry, brand, title, subtitle, kindLabel, onClose, onDeleted, onUpdated, editFields: EditFields, meta,
+  loadBrands, onSave, onReanalyze, onGenerateImage, onToggleFavorite, onDeleteEntry, children,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(null);
   const [brands, setBrands] = useState({ mine: [], suggestions: [] });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const scrollRef = useRef(null);
 
-  // Nur von `editing` abhängig: `loadBrands` kommt als Inline-Arrow herein und
-  // wäre bei jedem Render neu, was den Effekt in eine Endlosschleife treiben würde.
-  useEffect(() => {
-    if (!editing) return;
-    loadBrands().then(setBrands).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing]);
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [entry.id, editing]);
 
   function startEdit() {
     setDraft({ ...entry });
+    loadBrands().then(setBrands).catch(() => {});
     setEditing(true);
   }
-
-  function update(key, value) {
-    setDraft((d) => ({ ...d, [key]: value }));
-  }
+  const update = (key, value) => setDraft((d) => ({ ...d, [key]: value }));
 
   async function run(action, label) {
     setBusy(label);
@@ -181,7 +140,7 @@ function DetailShell({
       if (updated) onUpdated(updated);
       return updated;
     } catch (err) {
-      setError(err.message || "Aktion fehlgeschlagen.");
+      setError(err.message || "Das hat gerade nicht geklappt.");
       return null;
     } finally {
       setBusy("");
@@ -189,169 +148,130 @@ function DetailShell({
   }
 
   async function save() {
-    const updated = await run(() => onSave(draft), "save");
-    if (updated) setEditing(false);
+    if (await run(() => onSave(draft), "save")) setEditing(false);
   }
+
+  async function remove() {
+    if (!confirm(`„${title}“ wirklich aus der Sammlung entfernen?`)) return;
+    try {
+      await onDeleteEntry();
+      onDeleted(entry.id);
+    } catch (err) {
+      setError(err.message || "Löschen fehlgeschlagen.");
+    }
+  }
+
+  const working = busy === "shot" ? (entry.has_ai_image ? "Das Studiofoto wird neu erstellt …" : "Das Studiofoto wird erstellt …")
+    : busy === "reanalyze" ? "Vesti liest die Fotos neu aus und ergänzt die Angaben …" : "";
+
+  const menu = [
+    { label: "Bearbeiten", Icon: Pencil, onClick: startEdit },
+    { label: entry.has_ai_image ? "Studiofoto neu erstellen" : "Studiofoto erstellen", Icon: Sparkles, onClick: () => run(onGenerateImage, "shot") },
+    { label: "Neu analysieren", Icon: RefreshCw, onClick: () => run(() => onReanalyze(false), "reanalyze") },
+    { label: `${kindLabel} entfernen`, Icon: Trash2, onClick: remove, danger: true },
+  ];
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex flex-col bg-sand-50"
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 24 }}
-      transition={{ type: "spring", stiffness: 300, damping: 30 }}
+      className="fixed inset-0 z-50 flex flex-col bg-paper"
+      initial={{ opacity: 0, x: 40 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 40 }}
+      transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
     >
-      {/* Kopf */}
-      <div
-        className="flex-shrink-0 px-5 pb-3 border-b border-sand-100 bg-sand-50/90 backdrop-blur-md"
-        style={{ paddingTop: "max(env(safe-area-inset-top), 1rem)" }}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-xl font-bold text-ink-900 tracking-tight truncate">
-              {title}
-            </h2>
-            {subtitle && (
-              <p className="text-xs text-ink-700/60 truncate">{subtitle}</p>
-            )}
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              onClick={() => run(() => onToggleFavorite(!entry.favorite), "fav")}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition ${
-                entry.favorite
-                  ? "bg-amber-400 text-white"
-                  : "bg-sand-100 text-ink-700/40 hover:text-ink-700"
-              }`}
-              aria-label="Favorit"
-            >
-              ⭐
-            </button>
-            <button
-              onClick={onClose}
-              className="w-9 h-9 rounded-full bg-sand-100 text-ink-700 flex items-center justify-center text-xl leading-none hover:bg-sand-200 transition"
-              aria-label="Schließen"
-            >
-              ×
-            </button>
-          </div>
+      {/* Kopfleiste */}
+      <div className="relative z-10 flex-shrink-0 bg-paper/90 backdrop-blur-md" style={{ paddingTop: "max(env(safe-area-inset-top), 0.5rem)" }}>
+        <div className="mx-auto flex max-w-lg items-center gap-2 px-4 py-2">
+          <button onClick={editing ? () => setEditing(false) : onClose} aria-label={editing ? "Bearbeiten abbrechen" : "Zurück"} className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen">
+            <ArrowLeft size={20} />
+          </button>
+          <p className="min-w-0 flex-1 truncate text-center font-display text-[19px] font-semibold text-ink-900">{editing ? "Bearbeiten" : ""}</p>
+          {!editing && (
+            <>
+              <motion.button
+                whileTap={{ scale: 0.85 }}
+                onClick={() => run(() => onToggleFavorite(!entry.favorite), "fav")}
+                disabled={busy === "fav"}
+                aria-pressed={Boolean(entry.favorite)}
+                aria-label={entry.favorite ? "Aus den Lieblingsstücken nehmen" : "Zu den Lieblingsstücken"}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen"
+              >
+                <motion.span key={String(Boolean(entry.favorite))} initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 18 }}>
+                  <Heart size={20} className={entry.favorite ? "fill-ink-900" : ""} />
+                </motion.span>
+              </motion.button>
+              <button onClick={() => setMenuOpen((v) => !v)} aria-label="Weitere Aktionen" aria-expanded={menuOpen} className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen">
+                <MoreHorizontal size={20} />
+              </button>
+            </>
+          )}
         </div>
+        <AnimatePresence>
+          {working && (
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+              <div className="relative h-px w-full overflow-hidden bg-hairline">
+                <motion.span className="absolute inset-y-0 w-1/3 bg-ink-900" animate={{ x: ["-100%", "300%"] }} transition={{ repeat: Infinity, duration: 1.3, ease: "easeInOut" }} />
+              </div>
+              <p className="mx-auto max-w-lg px-5 py-2 text-[12.5px] text-muted">{working}</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Inhalt */}
-      <div className="flex-1 overflow-y-auto px-5 py-5">
-        <div className="max-w-lg mx-auto space-y-5">
-          {error && (
-            <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-3 py-2">
-              {error}
-            </div>
-          )}
+      <Menu open={menuOpen} onClose={() => setMenuOpen(false)} entries={menu} />
 
-          {entry.needs_review && !editing && (
-            <div className="rounded-2xl bg-amber-400/10 px-4 py-3 space-y-2">
-              <p className="text-sm text-ink-800">
-                Dieser Eintrag wurde aus der Kleidungs-Garderobe übernommen. Die
-                technischen Daten fehlen noch, weil sie dort nie erfasst wurden.
-              </p>
-              <button
-                onClick={() => run(() => onReanalyze(true), "reanalyze")}
-                disabled={busy === "reanalyze"}
-                className="w-full rounded-xl bg-clay-500 text-white text-sm font-medium py-2.5 hover:bg-clay-600 transition disabled:opacity-60"
-              >
-                {busy === "reanalyze" ? "KI analysiert …" : "Jetzt per KI erfassen"}
-              </button>
-            </div>
-          )}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-lg px-5 pb-10 pt-2">
+          {error && <p className="mb-4 rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
 
-          <Gallery entry={entry} label={title} />
-
-          {editing ? (
-            <>
+          {editing && draft ? (
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-9">
+              <div className="flex items-center gap-4">
+                <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl bg-[#efede8]">
+                  <img src={entry.has_ai_image ? entry.ai_thumbnail_url || entry.ai_image_url : entry.thumbnail_url || entry.image_url} alt="" className="h-full w-full object-contain" />
+                </div>
+                <div className="min-w-0">
+                  {brand && <p className="label-caps text-muted">{brand}</p>}
+                  <p className="truncate font-display text-[24px] font-semibold leading-tight text-ink-900">{title}</p>
+                </div>
+              </div>
               <EditFields data={draft} update={update} meta={meta} brands={brands} />
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setEditing(false)}
-                  className="flex-1 rounded-xl border border-sand-200 bg-white py-3 text-sm font-medium text-ink-700 hover:bg-sand-50 transition"
-                >
-                  Abbrechen
-                </button>
-                <button
-                  onClick={save}
-                  disabled={busy === "save"}
-                  className="flex-1 rounded-xl bg-clay-500 text-white py-3 text-sm font-medium hover:bg-clay-600 transition disabled:opacity-60"
-                >
-                  {busy === "save" ? "Speichern …" : "Speichern"}
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              {children}
-
-              <div className="space-y-2 pt-2">
-                <button
-                  onClick={startEdit}
-                  className="w-full rounded-xl border border-sand-200 bg-white py-3 text-sm font-medium text-ink-700 hover:bg-sand-50 transition"
-                >
-                  ✏️ Angaben bearbeiten
-                </button>
-                <button
-                  onClick={() => run(() => onGenerateImage(), "shot")}
-                  disabled={busy === "shot"}
-                  className="w-full rounded-xl border border-clay-400 bg-clay-500/5 py-3 text-sm font-medium text-clay-600 hover:bg-clay-500/10 transition disabled:opacity-60"
-                >
-                  {busy === "shot"
-                    ? "Wird in Szene gesetzt …"
-                    : entry.has_ai_image
-                    ? "🔄 Neu in Szene setzen"
-                    : "✨ In Szene setzen"}
-                </button>
-                <button
-                  onClick={() => run(() => onReanalyze(false), "reanalyze")}
-                  disabled={busy === "reanalyze"}
-                  className="w-full rounded-xl border border-sand-200 bg-white py-3 text-sm font-medium text-ink-700 hover:bg-sand-50 transition disabled:opacity-60"
-                >
-                  {busy === "reanalyze" ? "KI analysiert …" : "🔍 Per KI neu erfassen"}
-                </button>
-
-                {confirmDelete ? (
-                  <div className="rounded-xl bg-clay-500/10 p-3 space-y-2">
-                    <p className="text-sm text-ink-800">
-                      Wirklich löschen? Das lässt sich nicht rückgängig machen.
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => setConfirmDelete(false)}
-                        className="flex-1 rounded-lg border border-sand-200 bg-white py-2 text-sm font-medium text-ink-700"
-                      >
-                        Behalten
-                      </button>
-                      <button
-                        onClick={async () => {
-                          try {
-                            await onDeleteEntry();
-                            onDeleted(entry.id);
-                          } catch (err) {
-                            setError(err.message || "Löschen fehlgeschlagen.");
-                          }
-                        }}
-                        className="flex-1 rounded-lg bg-clay-500 py-2 text-sm font-medium text-white"
-                      >
-                        Löschen
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setConfirmDelete(true)}
-                    className="w-full rounded-xl py-3 text-sm font-medium text-clay-600 hover:bg-clay-500/5 transition"
-                  >
-                    Aus der Sammlung entfernen
+              <div className="sticky bottom-0 -mx-5 bg-gradient-to-t from-paper via-paper to-paper/0 px-5 pb-4 pt-6">
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setEditing(false)} className="h-12 rounded-full px-5 text-[15px] font-medium text-ink-700 hover:bg-linen">Abbrechen</button>
+                  <button onClick={save} disabled={busy === "save"} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper disabled:opacity-60">
+                    {busy === "save" ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />} Speichern
                   </button>
-                )}
+                </div>
               </div>
-            </>
+            </motion.div>
+          ) : (
+            <motion.div key={entry.id} initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.06 } } }} className="space-y-8">
+              <motion.div variants={fadeUp}><Gallery item={entry} /></motion.div>
+
+              <motion.header variants={fadeUp}>
+                {brand && <p className="label-caps text-muted">{brand}</p>}
+                <h1 className="mt-1.5 font-display text-[34px] font-semibold leading-[1.05] text-ink-900">{title}</h1>
+                {subtitle && <p className="mt-2 text-[14px] text-muted">{subtitle}</p>}
+                {entry.description && <p className="mt-4 font-display text-[19px] italic leading-snug text-ink-700">{entry.description}</p>}
+              </motion.header>
+
+              {/* Aus der Kleidung übernommen: die Fachdaten fehlen noch */}
+              {entry.needs_review && (
+                <motion.div variants={fadeUp} className="rounded-2xl border border-dashed border-ink-900/25 px-4 py-4">
+                  <p className="text-[14px] leading-relaxed text-ink-800">Dieser Eintrag kommt aus deiner Kleidung. Die Fachdaten fehlen noch, weil sie dort nie erfasst wurden.</p>
+                  <button onClick={() => run(() => onReanalyze(true), "reanalyze")} disabled={busy === "reanalyze"} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[14px] font-medium text-paper disabled:opacity-60">
+                    {busy === "reanalyze" ? <Loader2 size={16} className="animate-spin" /> : <ScanSearch size={16} />} Jetzt erfassen
+                  </button>
+                </motion.div>
+              )}
+
+              {Array.isArray(children)
+                ? children.filter(Boolean).map((child, i) => <motion.div key={i} variants={fadeUp}>{child}</motion.div>)
+                : <motion.div variants={fadeUp}>{children}</motion.div>}
+            </motion.div>
           )}
+          <div style={{ height: "env(safe-area-inset-bottom)" }} />
         </div>
       </div>
     </motion.div>
@@ -366,11 +286,13 @@ export function WatchDetail({ watch, meta, onClose, onDeleted, onUpdated }) {
   return (
     <AnimatePresence>
       {watch && (
-        <DetailShell
+        <ProductPage
           key={watch.id}
           entry={watch}
+          brand={watch.brand}
           title={watch.name || [watch.brand, watch.model].filter(Boolean).join(" ") || "Uhr"}
-          subtitle={[watch.brand, watch.reference].filter(Boolean).join(" · ")}
+          subtitle={[watch.style, watch.movement, watch.reference].filter(Boolean).join(" · ")}
+          kindLabel="Uhr"
           meta={meta}
           onClose={onClose}
           onDeleted={onDeleted}
@@ -383,109 +305,40 @@ export function WatchDetail({ watch, meta, onClose, onDeleted, onUpdated }) {
           onToggleFavorite={(fav) => api.toggleWatchFavorite(watch.id, fav)}
           onDeleteEntry={() => api.deleteWatch(watch.id)}
         >
-          {watch.description && (
-            <p className="text-sm text-ink-800 leading-relaxed">{watch.description}</p>
-          )}
-
           {watch.service_due && (
-            <div className="rounded-2xl bg-clay-500/10 px-4 py-3">
-              <p className="text-sm text-clay-600 font-medium">
-                Service ist fällig
-              </p>
-              <p className="text-xs text-ink-700/60 mt-0.5">
-                Berechnet für {formatDate(watch.service_due_date)}. Bei mechanischen
-                Werken schützt eine Revision vor Folgeschäden.
-              </p>
-            </div>
+            <Alert title="Service ist fällig">
+              Berechnet für den {formatDate(watch.service_due_date)}. Bei mechanischen Werken schützt eine Revision vor Folgeschäden.
+            </Alert>
           )}
 
-          {watch.wrist_advice && (
-            <div className="rounded-2xl bg-sand-100 px-4 py-3">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide mb-1">
-                An deinem Handgelenk
-              </p>
-              <p className="text-sm text-ink-800">{watch.wrist_advice}</p>
-            </div>
-          )}
+          {[watch.case_diameter, watch.water_resistance, watch.year].filter(Boolean).length >= 2 && <Figures
+            items={[
+              { label: "Durchmesser", value: watch.case_diameter ? String(watch.case_diameter).replace(".", ",") : "", unit: "mm" },
+              { label: "Wasserdicht", value: watch.water_resistance ? String(watch.water_resistance) : "", unit: "m" },
+              { label: "Baujahr", value: watch.year ? String(watch.year) : "" },
+            ]}
+          />}
 
-          <GlassCard className="p-4 divide-y divide-sand-100">
-            <div>
-              <Row label="Uhrentyp" value={watch.style} />
-              <Row label="Werk" value={watch.movement} />
-              <Row label="Baujahr" value={watch.year} />
-              <Row label="Referenz" value={watch.reference} />
-            </div>
-            <div className="pt-2">
-              <Row label="Gehäuse" value={watch.case_material} />
-              <Row
-                label="Durchmesser"
-                value={watch.case_diameter ? `${watch.case_diameter} mm` : ""}
-              />
-              <Row
-                label="Höhe"
-                value={watch.case_thickness ? `${watch.case_thickness} mm` : ""}
-              />
-              <Row label="Glas" value={watch.crystal} />
-              <Row
-                label="Wasserdicht"
-                value={watch.water_resistance ? `${watch.water_resistance} m` : ""}
-              />
-            </div>
-            <div className="pt-2">
-              <Row label="Zifferblatt" value={watch.dial_color} />
-              <Row label="Armband" value={watch.band_type} />
-              <Row label="Band-Material" value={watch.band_material} />
-              <Row label="Band-Farbe" value={watch.band_color} />
-              <Row label="Schließe" value={watch.clasp} />
-              <Row
-                label="Bandanstoß"
-                value={watch.lug_width ? `${watch.lug_width} mm` : ""}
-              />
-            </div>
-            <div className="pt-2">
-              <Row label="Zustand" value={watch.condition} />
-              <Row label="Lieferumfang" value={watch.box_papers} />
-              <Row label="Gekauft" value={formatDate(watch.purchase_date)} />
-              <Row
-                label="Kaufpreis"
-                value={money(watch.purchase_price, watch.currency)}
-              />
-              <Row
-                label="Aktueller Wert"
-                value={money(watch.current_value, watch.currency)}
-              />
-              <Row label="Garantie bis" value={formatDate(watch.warranty_until)} />
-              <Row label="Letzter Service" value={formatDate(watch.serviced_at)} />
-            </div>
-          </GlassCard>
+          {watch.wrist_advice && <Remark title="An deinem Handgelenk" text={watch.wrist_advice} />}
 
-          {watch.complications?.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide">
-                Funktionen
-              </p>
-              <Chips items={watch.complications} />
-            </div>
-          )}
+          <SpecSheet
+            groups={[
+              { title: "Werk und Gehäuse", rows: [["Werk", watch.movement], ["Gehäuse", watch.case_material], ["Höhe", unit(watch.case_thickness, "mm")], ["Glas", watch.crystal], ["Funktionen", list(watch.complications)]] },
+              { title: "Zifferblatt und Band", rows: [["Zifferblatt", watch.dial_color], ["Armband", watch.band_type], ["Material", watch.band_material], ["Farbe", watch.band_color], ["Schließe", watch.clasp], ["Bandanstoß", unit(watch.lug_width, "mm")]] },
+              { title: "Tragen", rows: [["Uhrentyp", watch.style], ["Passt zu", list(watch.occasions)]] },
+              {
+                title: "Besitz",
+                rows: [
+                  ["Zustand", watch.condition], ["Lieferumfang", watch.box_papers], ["Gekauft", formatDate(watch.purchase_date)],
+                  ["Kaufpreis", money(watch.purchase_price, watch.currency)], ["Aktueller Wert", money(watch.current_value, watch.currency)],
+                  ["Garantie bis", formatDate(watch.warranty_until)], ["Letzter Service", formatDate(watch.serviced_at)], ["Referenz", watch.reference],
+                ],
+              },
+            ]}
+          />
 
-          {watch.occasions?.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide">
-                Passt zu
-              </p>
-              <Chips items={watch.occasions} />
-            </div>
-          )}
-
-          {watch.notes && (
-            <div className="rounded-2xl bg-sand-100 px-4 py-3">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide mb-1">
-                Deine Notiz
-              </p>
-              <p className="text-sm text-ink-800">{watch.notes}</p>
-            </div>
-          )}
-        </DetailShell>
+          {watch.notes && <Note text={watch.notes} />}
+        </ProductPage>
       )}
     </AnimatePresence>
   );
@@ -495,78 +348,68 @@ export function WatchDetail({ watch, meta, onClose, onDeleted, onUpdated }) {
 //  Duft
 // ══════════════════════════════════════════════════════════════
 
-// Duftpyramide: Kopf oben, Basis unten – die übliche Leserichtung
+/** Die Duftpyramide wirklich als Pyramide: Kopf oben schmal, Basis unten breit. */
 function Pyramid({ fragrance }) {
   const levels = [
-    { label: "Kopfnoten", notes: fragrance.top_notes, hint: "die ersten Minuten" },
-    { label: "Herznoten", notes: fragrance.heart_notes, hint: "der Kern des Dufts" },
-    { label: "Basisnoten", notes: fragrance.base_notes, hint: "was am Ende bleibt" },
+    { label: "Kopf", hint: "die ersten Minuten", notes: fragrance.top_notes, width: "66%", bg: "#f4f0e8" },
+    { label: "Herz", hint: "der Kern des Dufts", notes: fragrance.heart_notes, width: "83%", bg: "#ebe4d8" },
+    { label: "Basis", hint: "was am Ende bleibt", notes: fragrance.base_notes, width: "100%", bg: "#ddd3c3" },
   ].filter((l) => l.notes?.length);
 
   if (!levels.length) {
-    return (
-      <div className="rounded-2xl bg-sand-100 px-4 py-3">
-        <p className="text-sm text-ink-700/60">
-          Noch keine Duftnoten hinterlegt. Über „Per KI neu erfassen" versucht Vesti,
-          den Duft anhand des Etiketts zu identifizieren.
-        </p>
-      </div>
-    );
+    return <p className="text-[14px] leading-relaxed text-muted">Noch keine Duftnoten hinterlegt. Über „Neu analysieren“ versucht Vesti, den Duft am Etikett zu erkennen.</p>;
   }
 
   return (
-    <div className="space-y-3">
-      <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide">
-        Duftpyramide
-      </p>
-      {levels.map((level, i) => (
-        <div key={level.label} className="relative pl-4">
-          <span
-            className="absolute left-0 top-1.5 bottom-0 w-0.5 rounded-full"
-            style={{ backgroundColor: `rgba(185, 115, 79, ${0.9 - i * 0.25})` }}
-          />
-          <div className="flex items-baseline gap-2">
-            <span className="text-sm font-medium text-ink-900">{level.label}</span>
-            <span className="text-[11px] text-ink-700/40">{level.hint}</span>
-          </div>
-          <div className="mt-1.5">
-            <Chips items={level.notes} />
-          </div>
-        </div>
-      ))}
-    </div>
+    <section>
+      <p className="label-caps mb-3 text-center text-muted">Duftpyramide</p>
+      <div className="flex flex-col items-center gap-1.5">
+        {levels.map((level, i) => (
+          <motion.div
+            key={level.label}
+            initial={{ opacity: 0, y: 8 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: i * 0.12, duration: 0.45 }}
+            className={`px-4 py-3.5 text-center ${i === 0 ? "rounded-t-[28px] rounded-b-[10px]" : i === levels.length - 1 ? "rounded-b-[20px] rounded-t-[10px]" : "rounded-[10px]"}`}
+            style={{ width: level.width, background: level.bg }}
+          >
+            <p className="label-caps text-ink-700">{level.label} <span className="normal-case tracking-normal text-muted">· {level.hint}</span></p>
+            <p className="mt-1 font-display text-[18px] leading-snug text-ink-900">{level.notes.join(" · ")}</p>
+          </motion.div>
+        ))}
+      </div>
+    </section>
   );
 }
 
 export function FragranceDetail({ fragrance, meta, onClose, onDeleted, onUpdated }) {
   const [fill, setFill] = useState(fragrance?.fill_level ?? 100);
-  const [fillBusy, setFillBusy] = useState(false);
+  const [fillSaved, setFillSaved] = useState(false);
 
-  useEffect(() => {
-    setFill(fragrance?.fill_level ?? 100);
-  }, [fragrance?.id, fragrance?.fill_level]);
+  useEffect(() => { setFill(fragrance?.fill_level ?? 100); }, [fragrance?.id, fragrance?.fill_level]);
 
   async function commitFill(value) {
-    setFill(value);
-    setFillBusy(true);
+    if (value === fragrance.fill_level) return;
     try {
-      const updated = await api.updateFillLevel(fragrance.id, value);
-      onUpdated(updated);
+      onUpdated(await api.updateFillLevel(fragrance.id, value));
+      setFillSaved(true);
+      setTimeout(() => setFillSaved(false), 1600);
     } catch {
-      // Fehler hier stillschweigend ignorieren, der Regler ist unkritisch
-    } finally {
-      setFillBusy(false);
+      setFill(fragrance.fill_level ?? 100);
     }
   }
 
   return (
     <AnimatePresence>
       {fragrance && (
-        <DetailShell
+        <ProductPage
           key={fragrance.id}
           entry={fragrance}
+          brand={fragrance.brand}
           title={fragrance.name || "Duft"}
-          subtitle={[fragrance.brand, fragrance.concentration].filter(Boolean).join(" · ")}
+          subtitle={[fragrance.concentration, fragrance.family, fragrance.bottle_size ? `${fragrance.bottle_size} ml` : ""].filter(Boolean).join(" · ")}
+          kindLabel="Duft"
           meta={meta}
           onClose={onClose}
           onDeleted={onDeleted}
@@ -579,121 +422,61 @@ export function FragranceDetail({ fragrance, meta, onClose, onDeleted, onUpdated
           onToggleFavorite={(fav) => api.toggleFragranceFavorite(fragrance.id, fav)}
           onDeleteEntry={() => api.deleteFragrance(fragrance.id)}
         >
-          {fragrance.description && (
-            <p className="text-sm text-ink-800 leading-relaxed">
-              {fragrance.description}
-            </p>
-          )}
-
           {fragrance.expired && (
-            <div className="rounded-2xl bg-clay-500/10 px-4 py-3">
-              <p className="text-sm text-clay-600 font-medium">
-                Haltbarkeit überschritten
-              </p>
-              <p className="text-xs text-ink-700/60 mt-0.5">
-                Geöffnet am {formatDate(fragrance.opened_at)}, erwartet gekippt seit{" "}
-                {formatDate(fragrance.expires_at)}. Riech vor dem Tragen kurz nach –
-                Zitrusnoten kippen zuerst.
-              </p>
-            </div>
+            <Alert title="Haltbarkeit überschritten">
+              Geöffnet am {formatDate(fragrance.opened_at)}, vermutlich gekippt seit {formatDate(fragrance.expires_at)}. Riech vor dem Tragen kurz nach – Zitrusnoten kippen zuerst.
+            </Alert>
           )}
-
-          {/* Füllstand direkt bedienbar, ohne in den Bearbeiten-Modus zu wechseln */}
-          <GlassCard className="p-4">
-            <FillLevelSlider value={fill} onChange={commitFill} />
-            {fillBusy && (
-              <p className="text-[11px] text-ink-700/40 mt-1">Wird gespeichert …</p>
-            )}
-          </GlassCard>
 
           <Pyramid fragrance={fragrance} />
 
-          <GlassCard className="p-4 divide-y divide-sand-100">
-            <div>
-              <Row label="Duftfamilie" value={fragrance.family} />
-              <Row label="Zweite Familie" value={fragrance.secondary_family} />
-              <Row label="Konzentration" value={fragrance.concentration} />
-              <Row label="Linie" value={fragrance.line} />
-              <Row label="Zielgruppe" value={fragrance.audience} />
-              <Row label="Erschienen" value={fragrance.year} />
-              <Row label="Parfumeur" value={fragrance.perfumer} />
-            </div>
-            <div className="pt-2">
-              <Row label="Sillage" value={fragrance.sillage} />
-              <Row label="Haltbarkeit" value={fragrance.longevity} />
-              <Row label="Tageszeit" value={fragrance.time_of_day} />
-            </div>
-            <div className="pt-2">
-              <Row
-                label="Flakon"
-                value={fragrance.bottle_size ? `${fragrance.bottle_size} ml` : ""}
-              />
-              <Row
-                label="Anzahl"
-                value={fragrance.quantity > 1 ? `${fragrance.quantity} Flakons` : ""}
-              />
-              <Row label="Batch-Code" value={fragrance.batch_code} />
-              <Row label="Geöffnet" value={formatDate(fragrance.opened_at)} />
-              <Row label="Gekauft" value={formatDate(fragrance.purchase_date)} />
-              <Row
-                label="Kaufpreis"
-                value={money(fragrance.purchase_price, fragrance.currency)}
-              />
-              {fragrance.expires_at && !fragrance.expired && (
-                <Row label="Haltbar bis" value={formatDate(fragrance.expires_at)} />
-              )}
-            </div>
-          </GlassCard>
+          {/* Füllstand direkt hier, ohne Bearbeiten-Modus */}
+          <div>
+            <FillLevelSlider value={fill} onChange={setFill} onCommit={commitFill} bottleSize={fragrance.bottle_size} />
+            <p className={`mt-1.5 text-[12px] transition-opacity ${fillSaved ? "text-muted opacity-100" : "opacity-0"}`}>Gespeichert.</p>
+          </div>
 
-          {fragrance.seasons?.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide">
-                Jahreszeiten
-              </p>
-              <Chips items={fragrance.seasons} />
-            </div>
-          )}
+          <SpecSheet
+            groups={[
+              { title: "Wann tragen", rows: [["Jahreszeiten", list(fragrance.seasons)], ["Tageszeit", cap(fragrance.time_of_day)], ["Passt zu", list(fragrance.occasions)]] },
+              { title: "Auf der Haut", rows: [["Sillage", cap(fragrance.sillage)], ["Haltbarkeit", cap(fragrance.longevity)]] },
+              {
+                title: "Der Duft",
+                rows: [["Familie", [fragrance.family, fragrance.secondary_family].filter(Boolean).join(", ")], ["Konzentration", fragrance.concentration], ["Linie", fragrance.line], ["Für", fragrance.audience], ["Erschienen", fragrance.year], ["Parfumeur", fragrance.perfumer]],
+              },
+              {
+                title: "Flakon",
+                rows: [
+                  ["Größe", unit(fragrance.bottle_size, "ml")], ["Anzahl", fragrance.quantity > 1 ? `${fragrance.quantity} Flakons` : ""], ["Geöffnet", formatDate(fragrance.opened_at)],
+                  ["Haltbar bis", fragrance.expires_at && !fragrance.expired ? formatDate(fragrance.expires_at) : ""], ["Gekauft", formatDate(fragrance.purchase_date)],
+                  ["Kaufpreis", money(fragrance.purchase_price, fragrance.currency)], ["Batch-Code", fragrance.batch_code],
+                ],
+              },
+            ]}
+          />
 
-          {fragrance.occasions?.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide">
-                Passt zu
-              </p>
-              <Chips items={fragrance.occasions} />
-            </div>
-          )}
-
-          {fragrance.notes && (
-            <div className="rounded-2xl bg-sand-100 px-4 py-3">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide mb-1">
-                Deine Notiz
-              </p>
-              <p className="text-sm text-ink-800">{fragrance.notes}</p>
-            </div>
-          )}
-        </DetailShell>
+          {fragrance.notes && <Note text={fragrance.notes} />}
+        </ProductPage>
       )}
     </AnimatePresence>
   );
 }
 
-// ══════════════════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════════
 //  Accessoire
-// ══════════════════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════════
 
 export function AccessoryDetail({ accessory, meta, onClose, onDeleted, onUpdated }) {
   return (
     <AnimatePresence>
       {accessory && (
-        <DetailShell
+        <ProductPage
           key={accessory.id}
           entry={accessory}
-          title={
-            accessory.name ||
-            [accessory.brand, accessory.type].filter(Boolean).join(" ") ||
-            "Accessoire"
-          }
-          subtitle={[accessory.brand, accessory.type].filter(Boolean).join(" · ")}
+          brand={accessory.brand}
+          title={accessory.name || [accessory.brand, accessory.type].filter(Boolean).join(" ") || "Accessoire"}
+          subtitle={[accessory.type, accessory.material, accessory.color].filter(Boolean).join(" · ")}
+          kindLabel="Accessoire"
           meta={meta}
           onClose={onClose}
           onDeleted={onDeleted}
@@ -706,63 +489,23 @@ export function AccessoryDetail({ accessory, meta, onClose, onDeleted, onUpdated
           onToggleFavorite={(fav) => api.toggleAccessoryFavorite(accessory.id, fav)}
           onDeleteEntry={() => api.deleteAccessory(accessory.id)}
         >
-          {accessory.description && (
-            <p className="text-sm text-ink-800 leading-relaxed">{accessory.description}</p>
-          )}
+          <SpecSheet
+            groups={[
+              { title: "Beschaffenheit", rows: [["Typ", accessory.type], ["Modell", accessory.model], ["Material", [accessory.material, accessory.secondary_material].filter(Boolean).join(", ")], ["Farbe", accessory.color], ["Stein / Besatz", accessory.stone], ["Baujahr", accessory.year]] },
+              { title: "Tragen", rows: [["Stil", cap(accessory.style)], ["Passt zu", list(accessory.occasions)]] },
+              {
+                title: "Besitz",
+                rows: [
+                  ["Zustand", cap(accessory.condition)], ["Papiere", accessory.authenticity_card ? "Zertifikat vorhanden" : ""], ["Gekauft", formatDate(accessory.purchase_date)],
+                  ["Kaufpreis", money(accessory.purchase_price, accessory.currency)], ["Aktueller Wert", money(accessory.current_value, accessory.currency)],
+                  ["Garantie bis", formatDate(accessory.warranty_until)], ["Referenz", accessory.reference],
+                ],
+              },
+            ]}
+          />
 
-          <GlassCard className="p-4 divide-y divide-sand-100">
-            <div>
-              <Row label="Typ" value={accessory.type} />
-              <Row label="Modell" value={accessory.model} />
-              <Row label="Referenz" value={accessory.reference} />
-              <Row label="Baujahr" value={accessory.year} />
-              <Row label="Stil" value={accessory.style} />
-            </div>
-            <div className="pt-2">
-              <Row label="Material" value={accessory.material} />
-              <Row label="Zweites Material" value={accessory.secondary_material} />
-              <Row label="Farbe" value={accessory.color} />
-              <Row label="Stein / Besatz" value={accessory.stone} />
-            </div>
-            <div className="pt-2">
-              <Row label="Zustand" value={accessory.condition} />
-              {accessory.authenticity_card ? (
-                <div className="flex items-center gap-2 py-1.5">
-                  <span className="text-xs text-ink-700/50">Echtheitszertifikat</span>
-                  <span className="text-sm text-emerald-600 font-medium">vorhanden ✓</span>
-                </div>
-              ) : null}
-              <Row label="Gekauft" value={formatDate(accessory.purchase_date)} />
-              <Row
-                label="Kaufpreis"
-                value={money(accessory.purchase_price, accessory.currency)}
-              />
-              <Row
-                label="Aktueller Wert"
-                value={money(accessory.current_value, accessory.currency)}
-              />
-              <Row label="Garantie bis" value={formatDate(accessory.warranty_until)} />
-            </div>
-          </GlassCard>
-
-          {accessory.occasions?.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide">
-                Passt zu
-              </p>
-              <Chips items={accessory.occasions} />
-            </div>
-          )}
-
-          {accessory.notes && (
-            <div className="rounded-2xl bg-sand-100 px-4 py-3">
-              <p className="text-xs font-medium text-ink-700/60 uppercase tracking-wide mb-1">
-                Deine Notiz
-              </p>
-              <p className="text-sm text-ink-800">{accessory.notes}</p>
-            </div>
-          )}
-        </DetailShell>
+          {accessory.notes && <Note text={accessory.notes} />}
+        </ProductPage>
       )}
     </AnimatePresence>
   );

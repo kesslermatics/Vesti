@@ -1,6 +1,9 @@
 """REST-Endpunkte für gespeicherte Outfits."""
 
 import base64
+import hashlib
+import hmac
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,8 +12,9 @@ from sqlalchemy.orm import Session
 
 from . import openai_service, models
 from .auth import get_current_user
+from .config import get_settings
 from .database import get_db
-from .shared import api_base
+from .shared import api_base, decode_b64, img_response, raise_image_error
 
 router = APIRouter()
 
@@ -94,6 +98,19 @@ def _resolve_accessory(db: Session, acc_id: int | None, request: Request) -> dic
     }
 
 
+def _tryon_signature(outfit_id: int, version: int) -> str:
+    """Signatur fuer die Bild-Adresse der Anprobe: <img> schickt kein Login mit,
+    die Adresse darf aber nicht erratbar sein (sie zeigt eine Person im Outfit)."""
+    message = f"tryon:{outfit_id}:{version}".encode()
+    return hmac.new(get_settings().jwt_secret.encode(), message, hashlib.sha256).hexdigest()[:32]
+
+
+def _tryon_url(outfit: models.SavedOutfit, request: Request) -> str:
+    # Zeitstempel in der Adresse: nach "Neu anprobieren" laedt der Browser das neue Bild
+    version = int((outfit.tryon_updated_at or outfit.updated_at).timestamp())
+    return f"{api_base(request)}/api/outfits/saved/{outfit.id}/tryon?v={version}&sig={_tryon_signature(outfit.id, version)}"
+
+
 def _outfit_out(outfit: models.SavedOutfit, db: Session, request: Request) -> dict[str, Any]:
     items = [
         r for iid in (outfit.item_ids or [])
@@ -112,6 +129,9 @@ def _outfit_out(outfit: models.SavedOutfit, db: Session, request: Request) -> di
         "weather": outfit.weather,
         "tags": outfit.tags or [],
         "ai_rating": outfit.ai_rating,
+        "has_tryon": bool(outfit.has_tryon),
+        # Zeitstempel in der Adresse: nach "Neu anprobieren" laedt der Browser das neue Bild
+        "tryon_url": _tryon_url(outfit, request) if outfit.has_tryon else "",
         "created_at": outfit.created_at.isoformat(),
         "updated_at": outfit.updated_at.isoformat(),
     }
@@ -333,6 +353,80 @@ def regenerate_outfit_title(
 
     outfit.title = generated.get("title", outfit.title)
     outfit.description = generated.get("description", outfit.description)
+    db.commit()
+    db.refresh(outfit)
+    return _outfit_out(outfit, db, request)
+
+
+# ── Anprobe ───────────────────────────────────────────────────────────
+
+def generate_tryon_for_items(db: Session, user: models.User, item_ids: list[int], occasion: str = "") -> tuple[bytes, str]:
+    """Erzeugt ein KI-Anprobe-Bild (eine Person im Outfit) aus den Fotos der Teile.
+
+    Kostet ~3-4 Cent pro Aufruf, daher nur auf ausdruecklichen Wunsch.
+    """
+    refs: list[tuple[bytes, str]] = []
+    labels: list[str] = []
+    for iid in item_ids[:10]:
+        it = db.get(models.ClothingItem, iid)
+        if not it or it.user_id != user.id or not it.image_data:
+            continue
+        refs.append((it.image_data, it.image_mime or "image/jpeg"))
+        label = it.name or it.category
+        if it.color:
+            label = f"{label} ({it.color})"
+        labels.append(label)
+    if not refs:
+        raise HTTPException(status_code=400, detail="Keine gültigen Teile gefunden.")
+    try:
+        result = openai_service.generate_outfit_tryon(refs, labels, occasion)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise_image_error(exc)
+    if not result:
+        raise HTTPException(status_code=502, detail="Es konnte kein Bild erzeugt werden.")
+    return result
+
+
+def _own_outfit(db: Session, outfit_id: int, user: models.User) -> models.SavedOutfit:
+    outfit = db.get(models.SavedOutfit, outfit_id)
+    if not outfit or outfit.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Nicht gefunden.")
+    return outfit
+
+
+@router.get("/api/outfits/saved/{outfit_id}/tryon")
+def get_saved_outfit_tryon(outfit_id: int, v: int = 0, sig: str = "", db: Session = Depends(get_db)):
+    """Das Anprobe-Bild. Ohne Login abrufbar (fuer <img>), aber nur mit gueltiger Signatur."""
+    if not sig or not hmac.compare_digest(sig, _tryon_signature(outfit_id, v)):
+        raise HTTPException(status_code=404, detail="Keine Anprobe vorhanden.")
+    outfit = db.get(models.SavedOutfit, outfit_id)
+    if not outfit or not outfit.has_tryon or not outfit.tryon_image_data:
+        raise HTTPException(status_code=404, detail="Keine Anprobe vorhanden.")
+    return img_response(outfit.tryon_image_data, outfit.tryon_image_mime or "image/png")
+
+
+@router.post("/api/outfits/saved/{outfit_id}/tryon")
+def save_outfit_tryon(
+    outfit_id: int,
+    request: Request,
+    payload: dict | None = None,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    """Speichert eine Anprobe zum Look: neu generiert, oder ein schon erzeugtes Bild
+    ({"image_base64", "image_mime"}) aus den Vorschlägen des Stylisten. Ersetzt eine vorhandene."""
+    outfit = _own_outfit(db, outfit_id, user)
+    payload = payload or {}
+    if payload.get("image_base64"):
+        data, mime = decode_b64(payload["image_base64"]), payload.get("image_mime") or "image/png"
+    else:
+        data, mime = generate_tryon_for_items(db, user, [int(i) for i in (outfit.item_ids or [])], outfit.occasion or "")
+    outfit.tryon_image_data = data
+    outfit.tryon_image_mime = mime
+    outfit.has_tryon = True
+    outfit.tryon_updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
     db.refresh(outfit)
     return _outfit_out(outfit, db, request)

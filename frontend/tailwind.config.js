@@ -20,8 +20,14 @@ export default {
           800: "#2a2620",
           900: "#1c1916",
         },
+        // Boutique: Papier, Tinte, feine Linien
+        paper: "#f7f4ef",
+        linen: "#efe9df",
+        hairline: "#e4ddd1",
+        muted: "#837a6f",
       },
       fontFamily: {
+        display: ["'Cormorant Garamond'", "Georgia", "serif"],
         sans: ["Inter", "system-ui", "sans-serif"],
       },
       boxShadow: {

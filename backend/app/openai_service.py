@@ -22,7 +22,7 @@ from .accessories import (
     UV_PROTECTIONS,
     accessory_group,
 )
-from .categories import CATEGORIES, CATEGORY_DETAILS, MATERIALS, OCCASIONS, SEASONS, STYLES
+from .categories import CATEGORIES, CATEGORY_DETAILS, MATERIALS, OCCASIONS, SEASONS, STYLES, normalize_category
 from .config import get_settings
 from .fragrances import (
     FRAGRANCE_AUDIENCES,
@@ -305,7 +305,7 @@ Antworte AUSSCHLIESSLICH mit diesem JSON (kein Markdown):
 
     data = _extract_json(response.text or "{}")
     return {
-        "category": str(data.get("category", "")),
+        "category": normalize_category(str(data.get("category", ""))),
         "color": str(data.get("color", "")),
     }
 
@@ -457,7 +457,9 @@ Waehle immer den am besten passenden erlaubten Wert. Antworte nur mit dem JSON."
     data = _extract_json(response.text or "{}")
     allowed = {"name", "category", "color", "material", "pattern",
                "style", "occasion", "season", "description"}
-    return {k: str(data.get(k, "")) for k in allowed}
+    result = {k: str(data.get(k, "")) for k in allowed}
+    result["category"] = normalize_category(result["category"])
+    return result
 
 
 def generate_product_shot(
@@ -633,6 +635,7 @@ def recommend_outfit(
     # Wetter-Kontext: beeinflusst Layering, Stoffwahl und ob Schuhe nass werden dürfen
     weather_block = f"\nWetter: {weather.strip()}" if weather and weather.strip() else ""
 
+
     prompt = f"""Du bist ein ehrlicher, direkter Stilberater. Der Nutzer möchte ein Outfit für folgenden Anlass zusammenstellen.
 
 Basis-Teil: {base_text}
@@ -711,8 +714,11 @@ def generate_outfits(
     fragrances: list[dict[str, Any]] | None = None,
     weather: str = "",
     accessories: list[dict[str, Any]] | None = None,
+    avoid: list[list[str]] | None = None,
 ) -> dict[str, Any]:
     """Generiert mehrere komplette Outfit-Vorschläge aus der Garderobe.
+
+    `avoid`: schon gezeigte Looks (Teile beim Namen); die neuen sollen sich deutlich unterscheiden.
 
     Jedes Outfit enthaelt zusaetzlich eine passende Uhr und einen passenden Duft,
     sofern der Nutzer welche erfasst hat.
@@ -785,6 +791,13 @@ def generate_outfits(
         )
 
     weather_block = f"\nWetter: {weather.strip()}" if weather and weather.strip() else ""
+    avoid_hint = ""
+    if avoid:
+        shown = "\n".join(f"  - {', '.join(combo)}" for combo in avoid)
+        avoid_hint = (
+            "\n- Diese Looks hat der Nutzer schon gesehen. Schlage deutlich ANDERE vor "
+            "(andere Kombination, möglichst ein anderes Hauptteil):\n" + shown
+        )
 
     prompt = f"""Du bist ein kreativer Stilberater. Der Nutzer möchte Outfit-Vorschläge aus seiner Garderobe.
 
@@ -802,7 +815,7 @@ WICHTIG:
 - Sei ehrlich: wenn die Garderobe nicht viel hergibt oder für den Anlass ungeeignet ist, sag das
 - Berücksichtige ALLE Kategorien: T-Shirts, Hemden, Hosen, Jeans, Schuhe, Jacken, Gürtel, Accessoires, etc.
 - Verwende die NUMMERN (0, 1, 2, ...) aus der jeweiligen Liste oben um etwas zu referenzieren
-- In deiner Begründung nenne die Teile NUR beim Namen (z.B. "blaues Hemd"), KEINE Nummern oder IDs!{weather_hint}{extras_hint}
+- In deiner Begründung nenne die Teile NUR beim Namen (z.B. "blaues Hemd"), KEINE Nummern oder IDs!{weather_hint}{extras_hint}{avoid_hint}
 
 Antworte AUSSCHLIESSLICH mit diesem JSON (kein Markdown):
 {{

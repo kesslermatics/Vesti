@@ -1,298 +1,241 @@
-import { useState, useRef, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRight, ArrowUp, ImagePlus, RotateCcw, X } from "lucide-react";
 import { api } from "../api";
 
-// Einfache Markdown-ähnliche Formatierung
-function formatMessage(text) {
-  if (!text) return text;
-  
-  // **bold** → <strong>
-  text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  
-  // *italic* → <em>
-  text = text.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  
-  // `code` → <code>
-  text = text.replace(/`(.+?)`/g, '<code class="bg-ink-900/10 px-1 rounded">$1</code>');
-  
-  // Zeilenumbrüche → <br>
-  text = text.replace(/\n/g, '<br>');
-  
-  return text;
+// Der Stylist als Gespräch im Salon: seine Antworten stehen frei wie Text in einem Magazin,
+// deine Fragen leise rechts. Keine Chat-Blasen-Wand, keine Emojis.
+
+/** Inline-Formatierung (**fett**, *kursiv*) als React-Elemente – nie als HTML eingesetzt. */
+function inline(text) {
+  const parts = [];
+  const re = /\*\*(.+?)\*\*|\*(.+?)\*/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    parts.push(m[1] ? <strong key={m.index} className="font-semibold text-ink-900">{m[1]}</strong> : <em key={m.index}>{m[2]}</em>);
+    last = re.lastIndex;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
 }
 
-// Startvorschläge. Uhren und Düfte tauchen nur auf, wenn dort auch was erfasst ist –
-// sonst wäre der Vorschlag eine Einladung zu einer leeren Antwort.
+/** Absätze, Aufzählungen und Zwischenüberschriften aus der Antwort der KI. */
+function Formatted({ text }) {
+  const blocks = [];
+  for (const line of String(text || "").split("\n")) {
+    const bullet = line.match(/^\s*[-*•]\s+(.*)/);
+    const number = line.match(/^\s*(\d+)[.)]\s+(.*)/);
+    const heading = line.match(/^\s*#{1,4}\s+(.*)/);
+    const last = blocks[blocks.length - 1];
+    if (bullet || number) {
+      const type = bullet ? "ul" : "ol";
+      const item = bullet ? bullet[1] : number[2];
+      if (last?.type === type) last.items.push(item);
+      else blocks.push({ type, items: [item] });
+    } else if (heading) {
+      blocks.push({ type: "h", text: heading[1] });
+    } else if (!line.trim()) {
+      blocks.push({ type: "gap" });
+    } else if (last?.type === "p") {
+      last.lines.push(line);
+    } else {
+      blocks.push({ type: "p", lines: [line] });
+    }
+  }
+  return (
+    <div className="space-y-3">
+      {blocks.filter((b) => b.type !== "gap").map((b, i) => {
+        if (b.type === "h") return <p key={i} className="pt-1 font-display text-[19px] font-semibold text-ink-900">{inline(b.text)}</p>;
+        if (b.type === "ul") return (
+          <ul key={i} className="space-y-1.5">
+            {b.items.map((it, j) => <li key={j} className="flex gap-2.5"><span className="mt-[0.7em] h-1 w-1 flex-shrink-0 rounded-full bg-ink-900/50" /><span>{inline(it)}</span></li>)}
+          </ul>
+        );
+        if (b.type === "ol") return (
+          <ol key={i} className="space-y-1.5">
+            {b.items.map((it, j) => <li key={j} className="flex gap-3"><span className="w-5 flex-shrink-0 pt-[0.15em] text-[12px] font-semibold tabular-nums text-muted">{String(j + 1).padStart(2, "0")}</span><span>{inline(it)}</span></li>)}
+          </ol>
+        );
+        return <p key={i}>{b.lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}{inline(l)}</Fragment>)}</p>;
+      })}
+    </div>
+  );
+}
+
+// Fragen zum Einstieg. Uhren und Düfte nur, wenn dort auch etwas erfasst ist.
 function starterPrompts(hasWatches, hasFragrances) {
   const prompts = ["Was ziehe ich heute an?"];
   if (hasWatches) prompts.push("Welche Uhr passt zum Anzug?");
-  if (hasFragrances) prompts.push("Welcher Duft fürs Büro?");
+  if (hasFragrances) prompts.push("Welcher Duft passt fürs Büro?");
+  prompts.push("Was fehlt meiner Garderobe?");
   if (hasFragrances) prompts.push("Ist meine Duftsammlung zu einseitig?");
-  if (!hasWatches && !hasFragrances) prompts.push("Was fehlt meiner Garderobe?");
   return prompts.slice(0, 4);
 }
 
-export default function Chat({ hasWatches = false, hasFragrances = false }) {
-  const scope = [
-    "deine Garderobe",
-    hasWatches && "deine Uhren",
-    hasFragrances && "deine Düfte",
-  ]
-    .filter(Boolean)
-    .join(", ")
-    .replace(/, ([^,]*)$/, " und $1");
+// Das Gespräch überlebt den Wechsel zwischen den Tabs (nicht aber einen Neustart der App).
+let kept = null;
 
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      content: `Hey! 👋 Ich bin dein persönlicher Berater für Stil, Uhren und Düfte. Ich kenne ${scope} und helfe dir bei Outfit-Ideen, der passenden Uhr zum Anlass oder der Frage, welcher Duft heute stimmt. Du kannst mir auch Bilder zeigen!`,
-    },
-  ]);
+export default function Chat({ hasWatches = false, hasFragrances = false }) {
+  const [messages, setMessages] = useState(() => kept?.messages || []);
   const [input, setInput] = useState("");
-  const [image, setImage] = useState(null);
-  const [imagePreview, setImagePreview] = useState(null);
+  const [image, setImage] = useState(null); // { file, url }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const fileInputRef = useRef(null);
-  const messagesEndRef = useRef(null);
+  const fileRef = useRef(null);
+  const scrollRef = useRef(null);
+  const inputRef = useRef(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
+  useEffect(() => { kept = { messages }; }, [messages]);
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, loading]);
 
-  function handleImageSelect(e) {
+  const scope = ["deine Garderobe", hasWatches && "deine Uhren", hasFragrances && "deine Düfte"]
+    .filter(Boolean).join(", ").replace(/, ([^,]*)$/, " und $1");
+
+  function pickImage(e) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    
-    setImage(file);
-    setImagePreview(URL.createObjectURL(file));
-    e.target.value = ""; // Reset input
+    setImage({ file, url: URL.createObjectURL(file) });
   }
 
-  function removeImage() {
-    setImage(null);
-    if (imagePreview) {
-      URL.revokeObjectURL(imagePreview);
-      setImagePreview(null);
-    }
-  }
-
-  async function sendMessage() {
-    if (!input.trim() && !image) return;
-    
-    const userMessage = input.trim();
-    const userImage = image;
-    const userImagePreview = imagePreview;
-    
-    // Add user message to chat
-    const newUserMsg = {
-      role: "user",
-      content: userMessage || "(Bild gesendet)",
-      image: userImagePreview,
-    };
-    setMessages((prev) => [...prev, newUserMsg]);
-    
-    // Clear input
+  async function send(text = input) {
+    const message = text.trim();
+    if ((!message && !image) || loading) return;
+    const attached = image;
+    const history = messages.map((m) => ({ role: m.role, content: m.content }));
+    setMessages((prev) => [...prev, { role: "user", content: message, image: attached?.url }]);
     setInput("");
-    removeImage();
+    setImage(null);
     setError("");
     setLoading(true);
-    
+    if (inputRef.current) inputRef.current.style.height = "";
     try {
-      // Prepare history (without images for API)
-      const history = messages.map(msg => ({
-        role: msg.role,
-        content: msg.content,
-      }));
-      
-      const result = await api.chat(userMessage || "Was sagst du zu diesem Bild?", history, userImage);
-      
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: result.response,
-        },
-      ]);
+      const result = await api.chat(message || "Was sagst du zu diesem Bild?", history, attached?.file || null);
+      setMessages((prev) => [...prev, { role: "assistant", content: result.response }]);
     } catch (err) {
-      setError(err.message || "Nachricht konnte nicht gesendet werden.");
+      setError(err.message || "Die Nachricht ist nicht angekommen.");
     } finally {
       setLoading(false);
     }
   }
 
-  function handleKeyPress(e) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
+  function restart() {
+    setMessages([]);
+    setError("");
+    kept = null;
   }
 
+  const empty = messages.length === 0;
+
   return (
-    <div className="flex flex-col h-full">
-      {/* Chat Header */}
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold text-ink-900">💬 Beratung</h2>
-        <p className="text-sm text-ink-700/60">
-          Stil, Uhren und Düfte – auf Basis dessen, was du wirklich besitzt
-        </p>
-      </div>
-
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto space-y-4 mb-4 min-h-0">
-        <AnimatePresence initial={false}>
-          {messages.map((msg, idx) => (
-            <motion.div
-              key={idx}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-            >
-              <div
-                className={`max-w-[85%] rounded-2xl px-4 py-3 ${
-                  msg.role === "user"
-                    ? "bg-clay-500 text-white"
-                    : "bg-sand-100 text-ink-900"
-                }`}
-              >
-                {msg.image && (
-                  <img
-                    src={msg.image}
-                    alt="Hochgeladenes Bild"
-                    className="w-full rounded-xl mb-2 max-h-64 object-cover"
-                  />
-                )}
-                <p 
-                  className="text-sm leading-relaxed"
-                  dangerouslySetInnerHTML={{ __html: formatMessage(msg.content) }}
-                />
-              </div>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-
-        {loading && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex justify-start"
-          >
-            <div className="bg-sand-100 text-ink-900 rounded-2xl px-4 py-3 flex items-center gap-2">
-              <motion.span
-                className="inline-block w-2 h-2 bg-clay-500 rounded-full"
-                animate={{ opacity: [0.3, 1, 0.3] }}
-                transition={{ repeat: Infinity, duration: 1.5, delay: 0 }}
-              />
-              <motion.span
-                className="inline-block w-2 h-2 bg-clay-500 rounded-full"
-                animate={{ opacity: [0.3, 1, 0.3] }}
-                transition={{ repeat: Infinity, duration: 1.5, delay: 0.2 }}
-              />
-              <motion.span
-                className="inline-block w-2 h-2 bg-clay-500 rounded-full"
-                animate={{ opacity: [0.3, 1, 0.3] }}
-                transition={{ repeat: Infinity, duration: 1.5, delay: 0.4 }}
-              />
-            </div>
-          </motion.div>
-        )}
-
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Error */}
-      {error && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-4 rounded-xl bg-clay-500/10 text-clay-600 text-sm px-3 py-2"
-        >
-          {error}
-        </motion.div>
-      )}
-
-      {/* Image Preview */}
-      {imagePreview && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="mb-3 relative inline-block"
-        >
-          <img
-            src={imagePreview}
-            alt="Vorschau"
-            className="h-20 rounded-xl object-cover border-2 border-sand-200"
-          />
-          <button
-            onClick={removeImage}
-            className="absolute -top-2 -right-2 w-6 h-6 bg-clay-500 text-white rounded-full flex items-center justify-center text-sm hover:bg-clay-600 transition"
-          >
-            ×
-          </button>
-        </motion.div>
-      )}
-
-      {/* Startvorschläge, nur solange noch nichts gefragt wurde */}
-      {messages.length === 1 && !loading && (
-        <div className="flex flex-wrap gap-2 mb-3">
-          {starterPrompts(hasWatches, hasFragrances).map((p) => (
-            <button
-              key={p}
-              onClick={() => setInput(p)}
-              className="rounded-full bg-sand-100 text-ink-700/80 text-xs px-3 py-1.5 hover:bg-sand-200 transition"
-            >
-              {p}
+    <div className="flex h-full flex-col">
+      <header className="flex-shrink-0 pb-3">
+        <div className="flex h-5 items-center justify-between gap-3">
+          <p className="label-caps text-muted">Stylist</p>
+          {!empty && (
+            <button onClick={restart} disabled={loading} className="flex items-center gap-1.5 text-[13px] font-medium text-ink-900 disabled:opacity-40">
+              <RotateCcw size={14} /> Neues Gespräch
             </button>
-          ))}
+          )}
         </div>
-      )}
+        <h2 className={`mt-1 font-display font-semibold leading-none text-ink-900 transition-all ${empty ? "text-[34px]" : "text-[26px]"}`}>Frag deinen Stylisten</h2>
+      </header>
 
-      {/* Input Area */}
-      <div className="flex items-end gap-2">
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          className="flex-shrink-0 w-10 h-10 rounded-xl bg-sand-100 text-ink-700 flex items-center justify-center hover:bg-sand-200 transition"
-          aria-label="Bild hinzufügen"
-        >
-          📷
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={handleImageSelect}
-        />
-        
-        <div className="flex-1 relative">
+      <div ref={scrollRef} className="rail -mx-5 min-h-0 flex-1 overflow-y-auto px-5">
+        {empty ? (
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="pb-4 pt-2">
+            <p className="font-display text-[20px] italic leading-snug text-ink-700">
+              Ich kenne {scope} und berate dich mit dem, was du wirklich besitzt: Outfits, die passende Uhr zum Anlass, der richtige Duft. Du kannst mir auch ein Foto zeigen.
+            </p>
+            <p className="label-caps mb-1 mt-8 text-muted">Zum Beispiel</p>
+            <ul className="divide-y divide-hairline border-y border-hairline">
+              {starterPrompts(hasWatches, hasFragrances).map((p, i) => (
+                <motion.li key={p} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + i * 0.06 }}>
+                  <button onClick={() => send(p)} className="group flex w-full items-center gap-3 py-3.5 text-left">
+                    <span className="flex-1 font-display text-[19px] text-ink-900">{p}</span>
+                    <ArrowRight size={16} className="text-muted transition group-hover:translate-x-0.5 group-hover:text-ink-900" />
+                  </button>
+                </motion.li>
+              ))}
+            </ul>
+          </motion.div>
+        ) : (
+          <div className="space-y-6 pb-4 pt-2">
+            <AnimatePresence initial={false}>
+              {messages.map((msg, i) => (
+                <motion.div key={i} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
+                  {msg.role === "user" ? (
+                    <div className="ml-auto flex max-w-[82%] flex-col items-end gap-2">
+                      {msg.image && <img src={msg.image} alt="Dein Foto" className="max-h-60 rounded-[18px] bg-[#efede8] object-contain" />}
+                      {msg.content && <p className="whitespace-pre-wrap rounded-[20px] rounded-br-md bg-linen px-4 py-2.5 text-[15px] leading-relaxed text-ink-900">{msg.content}</p>}
+                    </div>
+                  ) : (
+                    <div className="max-w-[94%]">
+                      {messages[i - 1]?.role !== "assistant" && <p className="label-caps mb-1.5 text-muted">Vesti</p>}
+                      <div className="text-[15.5px] leading-relaxed text-ink-800"><Formatted text={msg.content} /></div>
+                    </div>
+                  )}
+                </motion.div>
+              ))}
+            </AnimatePresence>
+            {loading && (
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                <p className="label-caps mb-1.5 text-muted">Vesti</p>
+                <div className="flex items-center gap-1.5 py-1.5" aria-label="Vesti schreibt">
+                  {[0, 1, 2].map((d) => (
+                    <motion.span key={d} className="h-1.5 w-1.5 rounded-full bg-ink-900" animate={{ opacity: [0.2, 0.9, 0.2] }} transition={{ repeat: Infinity, duration: 1.2, delay: d * 0.18 }} />
+                  ))}
+                </div>
+              </motion.div>
+            )}
+            {error && <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13.5px] text-clay-600">{error}</p>}
+          </div>
+        )}
+      </div>
+
+      {/* Eingabe */}
+      <div className="flex-shrink-0 pb-2 pt-2">
+        <AnimatePresence>
+          {image && (
+            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} className="relative mb-2 inline-block">
+              <img src={image.url} alt="Ausgewähltes Foto" className="h-20 w-20 rounded-[14px] bg-[#efede8] object-contain" />
+              <button onClick={() => setImage(null)} aria-label="Foto entfernen" className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-paper">
+                <X size={13} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div className="flex items-end gap-1.5 rounded-[24px] border border-hairline bg-[#fbfaf7] py-1.5 pl-1.5 pr-1.5 transition focus-within:border-ink-900/30">
+          <button onClick={() => fileRef.current?.click()} aria-label="Foto anhängen" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-ink-700 hover:bg-linen">
+            <ImagePlus size={18} strokeWidth={1.7} />
+          </button>
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickImage} />
           <textarea
+            ref={inputRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyPress}
-            placeholder="Schreib eine Nachricht..."
-            rows={1}
-            className="w-full rounded-xl border border-sand-200 bg-white px-4 py-2.5 text-ink-900 text-sm placeholder:text-ink-700/30 focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition resize-none"
-            style={{ minHeight: "40px", maxHeight: "120px" }}
-            onInput={(e) => {
-              e.target.style.height = "40px";
-              e.target.style.height = e.target.scrollHeight + "px";
+            onChange={(e) => {
+              setInput(e.target.value);
+              e.target.style.height = "";
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
             }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            rows={1}
+            placeholder="Frag deinen Stylisten …"
+            className="min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[16px] leading-6 text-ink-900 outline-none placeholder:text-muted/60"
           />
+          <button onClick={() => send()} disabled={loading || (!input.trim() && !image)} aria-label="Senden" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-ink-900 text-paper transition disabled:opacity-20">
+            <ArrowUp size={18} />
+          </button>
         </div>
-
-        <button
-          onClick={sendMessage}
-          disabled={loading || (!input.trim() && !image)}
-          className="flex-shrink-0 w-10 h-10 rounded-xl bg-clay-500 text-white flex items-center justify-center hover:bg-clay-600 active:scale-95 transition disabled:opacity-50 disabled:cursor-not-allowed"
-          aria-label="Senden"
-        >
-          ➤
-        </button>
       </div>
     </div>
   );

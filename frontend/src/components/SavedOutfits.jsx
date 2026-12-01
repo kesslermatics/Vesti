@@ -1,178 +1,80 @@
 /**
- * SavedOutfits – Tab-Inhalt der gespeicherten Outfits.
- * Zeigt alle Outfits mit Filter nach Anlass/Saison/Wetter.
- * Öffnet OutfitBuilder zum Bearbeiten.
+ * SavedOutfits – das Lookbook: alle gespeicherten Outfits als Flat-Lay, filterbar nach Anlass.
+ * Antippen öffnet den Baukasten zum Bearbeiten (dort lässt sich ein Look auch löschen).
  */
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { Sparkles } from "lucide-react";
 import { api } from "../api";
 import OutfitBuilder from "./OutfitBuilder";
+import FlatLay, { layerSort } from "./boutique/FlatLay";
+import { pickThumb } from "./boutique/GarmentCard";
+import ScoreRing from "./boutique/ScoreRing";
 
-function pickThumb(item, useAiImages) {
-  if (!item) return "";
-  if (useAiImages && item.has_ai_image) {
-    return item.ai_thumbnail_url || item.ai_image_url || item.thumbnail_url;
-  }
-  return item.thumbnail_url || item.image_url || "";
-}
+/** Neu gespeicherte Looks aus dem Baukasten der Sammlung (Export vom Stylisten) landen per Event hier. */
+export const OUTFIT_SAVED_EVENT = "vesti-outfit-saved";
 
-function Spinner() {
-  return (
-    <div className="flex justify-center py-20">
-      <motion.span
-        className="inline-block w-6 h-6 border-2 border-clay-500 border-t-transparent rounded-full"
-        animate={{ rotate: 360 }}
-        transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-      />
-    </div>
-  );
-}
+const cap = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
-function Tag({ label, color = "sand" }) {
-  const cls =
-    color === "clay"
-      ? "bg-clay-500/10 text-clay-600"
-      : color === "emerald"
-      ? "bg-emerald-50 text-emerald-700"
-      : "bg-sand-100 text-ink-700/60";
-  return (
-    <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
-      {label}
-    </span>
-  );
-}
-
-function OutfitCard({ outfit, useAiImages, onEdit, onDelete }) {
-  const [deleting, setDeleting] = useState(false);
-
-  async function handleDelete() {
-    if (!confirm(`Outfit „${outfit.title}" wirklich löschen?`)) return;
-    setDeleting(true);
-    try {
-      await api.deleteSavedOutfit(outfit.id);
-      onDelete(outfit.id);
-    } catch {
-      setDeleting(false);
-    }
-  }
-
+function LookCard({ outfit, meta, useAiImages, onOpen, index }) {
+  const pieces = layerSort(outfit.items || [], meta?.category_groups);
+  const extras = [outfit.watch, outfit.fragrance, outfit.accessory].filter(Boolean);
+  const labelLine = [outfit.occasion, cap(outfit.season), cap(outfit.weather)].filter(Boolean).join(" · ");
   const score = outfit.ai_rating?.score;
-  const scoreColor =
-    score == null ? "" : score >= 75 ? "text-emerald-600" : score >= 50 ? "text-amber-500" : "text-clay-500";
 
   return (
-    <motion.div
+    <motion.button
       layout
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97 }}
-      className="bg-white rounded-2xl shadow-soft overflow-hidden"
+      transition={{ delay: Math.min(index, 6) * 0.05, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      whileTap={{ scale: 0.985 }}
+      onClick={() => onOpen(outfit)}
+      className="group block w-full text-left"
     >
-      {/* Item-Thumbnails */}
-      <div className="flex gap-1 p-3 pb-2">
-        {outfit.items.slice(0, 5).map((item) => (
-          <div key={item.id} className="flex-1 aspect-square rounded-xl overflow-hidden bg-sand-50 min-w-0">
-            <img
-              src={pickThumb(item, useAiImages)}
-              alt={item.name}
-              className="w-full h-full object-cover"
-            />
-          </div>
-        ))}
-        {outfit.items.length > 5 && (
-          <div className="flex-1 aspect-square rounded-xl bg-sand-100 flex items-center justify-center text-xs font-medium text-ink-700/50 min-w-0">
-            +{outfit.items.length - 5}
-          </div>
-        )}
-        {outfit.items.length === 0 && (
-          <div className="w-full h-20 rounded-xl bg-sand-50 flex items-center justify-center text-ink-700/30 text-sm">
-            Keine Teile
-          </div>
+      <div className="relative">
+        <FlatLay
+          pieces={pieces}
+          useAiImages={useAiImages}
+          empty={<div className="flex aspect-[4/3] items-center justify-center rounded-[24px] bg-[#e9e6df] text-[14px] text-muted">Keine Teile mehr vorhanden</div>}
+        />
+        {/* Die gespeicherte Anprobe klebt als kleines Polaroid am Flat-Lay */}
+        {outfit.has_tryon && outfit.tryon_url && (
+          <span className="absolute -bottom-3 -right-1 w-[30%] max-w-[120px] rotate-[4deg] bg-white p-1.5 pb-4 shadow-[0_12px_26px_-12px_rgba(28,25,22,0.55)]">
+            <span aria-hidden="true" className="absolute -top-2 left-1/2 h-4 w-12 -translate-x-1/2 -rotate-3 bg-[#e8dcc6]/85" />
+            <img src={outfit.tryon_url} alt="Anprobe" className="block h-auto w-full" />
+          </span>
         )}
       </div>
-
-      <div className="px-4 pb-4 space-y-2.5">
-        {/* Titel + Score */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-ink-900 truncate">{outfit.title || "Outfit"}</h3>
-            {outfit.description && (
-              <p className="text-xs text-ink-700/60 mt-0.5 line-clamp-2">{outfit.description}</p>
-            )}
-          </div>
-          {score != null && (
-            <span className={`text-sm font-bold tabular-nums flex-shrink-0 ${scoreColor}`}>{score}</span>
-          )}
+      <div className="mt-3.5 flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          {labelLine && <p className="label-caps text-muted">{labelLine}</p>}
+          <h3 className="mt-1 font-display text-[26px] font-semibold leading-[1.1] text-ink-900">{outfit.title || "Look"}</h3>
         </div>
-
-        {/* Tags */}
-        <div className="flex flex-wrap gap-1.5">
-          {outfit.occasion && <Tag label={outfit.occasion} color="clay" />}
-          {outfit.season && <Tag label={outfit.season} />}
-          {outfit.weather && <Tag label={outfit.weather} />}
-          {(outfit.tags || [])
-            .filter((t) => t !== outfit.occasion && t !== outfit.season && t !== outfit.weather)
-            .map((t) => <Tag key={t} label={t} />)}
-        </div>
-
-        {/* Extras-Zeile */}
-        {(outfit.watch || outfit.fragrance || outfit.accessory) && (
-          <div className="flex gap-2 flex-wrap">
-            {outfit.watch && (
-              <div className="flex items-center gap-1 text-[11px] text-ink-700/50">
-                <img src={pickThumb(outfit.watch, useAiImages)} className="w-5 h-5 rounded-md object-cover" alt="" />
-                <span className="truncate max-w-[80px]">{outfit.watch.name || outfit.watch.brand}</span>
-              </div>
-            )}
-            {outfit.accessory && (
-              <div className="flex items-center gap-1 text-[11px] text-ink-700/50">
-                <img src={pickThumb(outfit.accessory, useAiImages)} className="w-5 h-5 rounded-md object-cover" alt="" />
-                <span className="truncate max-w-[80px]">{outfit.accessory.name || outfit.accessory.type}</span>
-              </div>
-            )}
-            {outfit.fragrance && (
-              <div className="flex items-center gap-1 text-[11px] text-ink-700/50">
-                <img src={pickThumb(outfit.fragrance, useAiImages)} className="w-5 h-5 rounded-md object-cover" alt="" />
-                <span className="truncate max-w-[80px]">{[outfit.fragrance.brand, outfit.fragrance.name].filter(Boolean).join(" ")}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Aktionen */}
-        <div className="flex gap-2 pt-1">
-          <button
-            onClick={() => onEdit(outfit)}
-            className="flex-1 rounded-xl border border-sand-200 text-sm text-ink-700/70 py-2 hover:bg-sand-50 transition font-medium"
-          >
-            Bearbeiten
-          </button>
-          <button
-            onClick={handleDelete}
-            disabled={deleting}
-            className="rounded-xl border border-sand-200 text-sm text-clay-500 px-4 py-2 hover:bg-clay-500/5 transition"
-          >
-            {deleting ? "…" : "Löschen"}
-          </button>
-        </div>
+        {score != null && <ScoreRing score={score} />}
       </div>
-    </motion.div>
+      {outfit.description && <p className="mt-2 line-clamp-2 font-display text-[17px] italic leading-snug text-ink-700">{outfit.description}</p>}
+      {extras.length > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
+          {extras.map((extra) => (
+            <span key={`${extra.id}-${extra.name}`} className="inline-flex items-center gap-1.5">
+              <img src={pickThumb(extra, useAiImages)} alt="" className="h-6 w-6 rounded-full bg-[#efede8] object-contain" />
+              {[extra.brand, extra.name].filter(Boolean).join(" ").replace(/^(.+) \1/, "$1") || extra.type}
+            </span>
+          ))}
+        </p>
+      )}
+    </motion.button>
   );
 }
 
-export default function SavedOutfits({
-  items,
-  watches,
-  fragrances,
-  accessories,
-  meta,
-  useAiImages,
-}) {
+export default function SavedOutfits({ items, watches, fragrances, accessories, meta, useAiImages }) {
   const [outfits, setOutfits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState(""); // Anlass-Filter
+  const [filter, setFilter] = useState("");
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editPrefill, setEditPrefill] = useState(null);
 
@@ -183,23 +85,16 @@ export default function SavedOutfits({
       .finally(() => setLoading(false));
   }, []);
 
-  function handleSaved(outfit) {
-    setOutfits((prev) => {
-      const exists = prev.some((o) => o.id === outfit.id);
-      return exists
-        ? prev.map((o) => (o.id === outfit.id ? outfit : o))
-        : [outfit, ...prev];
-    });
+  function upsert(outfit) {
+    setOutfits((prev) => (prev.some((o) => o.id === outfit.id) ? prev.map((o) => (o.id === outfit.id ? outfit : o)) : [outfit, ...prev]));
   }
 
-  function handleDelete(id) {
-    setOutfits((prev) => prev.filter((o) => o.id !== id));
-  }
-
-  function openNew() {
-    setEditPrefill(null);
-    setBuilderOpen(true);
-  }
+  // Looks, die über den "Outfit erstellen"-Knopf oder den Stylisten entstehen
+  useEffect(() => {
+    const onSaved = (event) => event.detail && upsert(event.detail);
+    window.addEventListener(OUTFIT_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(OUTFIT_SAVED_EVENT, onSaved);
+  }, []);
 
   function openEdit(outfit) {
     setEditPrefill({
@@ -213,104 +108,75 @@ export default function SavedOutfits({
       weather: outfit.weather,
       title: outfit.title,
       why: outfit.description,
+      ai_rating: outfit.ai_rating,
+      tryon_url: outfit.tryon_url,
     });
     setBuilderOpen(true);
   }
 
-  // Alle verfügbaren Anlass-Tags aus gespeicherten Outfits sammeln
-  const allOccasions = [...new Set(outfits.map((o) => o.occasion).filter(Boolean))];
-
-  const filtered = filter
-    ? outfits.filter(
-        (o) =>
-          o.occasion === filter ||
-          o.season === filter ||
-          o.weather === filter ||
-          (o.tags || []).includes(filter)
-      )
-    : outfits;
+  const occasions = [...new Set(outfits.map((o) => o.occasion).filter(Boolean))];
+  const shown = filter ? outfits.filter((o) => o.occasion === filter) : outfits;
 
   return (
     <>
-      <div className="space-y-5">
-        {error && (
-          <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">{error}</div>
-        )}
+      <div className="space-y-6">
+        <header className="flex items-end justify-between gap-3">
+          <h2 className="font-display text-[34px] font-semibold leading-none text-ink-900">
+            Deine Looks
+            {outfits.length > 0 && <span className="ml-2 align-top font-sans text-[12px] font-medium tabular-nums text-muted">{outfits.length}</span>}
+          </h2>
+        </header>
 
-        {/* Filter-Chips */}
-        {allOccasions.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
-            <button
-              onClick={() => setFilter("")}
-              className={`flex-shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                !filter ? "bg-clay-500 text-white" : "bg-sand-100 text-ink-700/70 hover:bg-sand-200"
-              }`}
-            >
-              Alle
-            </button>
-            {allOccasions.map((o) => (
-              <button
-                key={o}
-                onClick={() => setFilter(filter === o ? "" : o)}
-                className={`flex-shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                  filter === o ? "bg-clay-500 text-white" : "bg-sand-100 text-ink-700/70 hover:bg-sand-200"
-                }`}
-              >
-                {o}
-              </button>
-            ))}
+        {error && <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
+
+        {/* Filter nach Anlass: Text-Reiter wie bei den Abteilungen */}
+        {occasions.length > 1 && (
+          <div className="rail -mx-5 flex gap-5 overflow-x-auto border-b border-hairline px-5" role="tablist" aria-label="Anlass">
+            {["", ...occasions].map((o) => {
+              const active = filter === o;
+              return (
+                <button key={o || "alle"} role="tab" aria-selected={active} onClick={() => setFilter(o)} className="relative flex-shrink-0 pb-2.5">
+                  <span className={`font-display text-[18px] font-semibold transition-colors ${active ? "text-ink-900" : "text-ink-700/40"}`}>{o || "Alle"}</span>
+                  {active && <motion.span layoutId="look-filter" className="absolute inset-x-0 bottom-0 h-[1.5px] bg-ink-900" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
+                </button>
+              );
+            })}
           </div>
         )}
 
-        {loading && <Spinner />}
+        {loading && (
+          <div className="flex justify-center py-24">
+            <motion.span className="block h-px w-16 bg-ink-900" animate={{ scaleX: [0, 1, 0] }} transition={{ repeat: Infinity, duration: 1.4, ease: "easeInOut" }} />
+          </div>
+        )}
 
         {!loading && outfits.length === 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="text-center py-20"
-          >
-            <div className="text-5xl mb-4">👔</div>
-            <h2 className="text-lg font-semibold text-ink-900">Noch keine Outfits</h2>
-            <p className="text-sm text-ink-700/60 mt-1 max-w-xs mx-auto">
-              Stelle dein erstes Outfit zusammen oder exportiere einen Vorschlag vom Generator.
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="py-16 text-center">
+            <Sparkles size={26} strokeWidth={1.3} className="mx-auto text-muted" />
+            <h3 className="mt-4 font-display text-[26px] font-semibold text-ink-900">Noch keine Looks</h3>
+            <p className="mx-auto mt-2 max-w-xs text-[14px] leading-relaxed text-muted">
+              Stell deinen ersten Look zusammen oder lass dir vom Stylisten in der Sammlung fünf vorschlagen.
             </p>
-            <button
-              onClick={openNew}
-              className="mt-5 rounded-xl bg-clay-500 text-white font-medium px-5 py-2.5 hover:bg-clay-600 transition"
-            >
-              + Outfit erstellen
-            </button>
           </motion.div>
         )}
 
-        {!loading && outfits.length > 0 && filtered.length === 0 && (
-          <div className="text-center py-10 text-sm text-ink-700/50">
-            Kein Outfit passt zu diesem Filter.
-          </div>
-        )}
+        <div className="space-y-12">
+          <AnimatePresence>
+            {shown.map((outfit, index) => (
+              <LookCard key={outfit.id} outfit={outfit} meta={meta} useAiImages={useAiImages} onOpen={openEdit} index={index} />
+            ))}
+          </AnimatePresence>
+        </div>
 
-        <AnimatePresence>
-          {filtered.map((outfit) => (
-            <OutfitCard
-              key={outfit.id}
-              outfit={outfit}
-              useAiImages={useAiImages}
-              onEdit={openEdit}
-              onDelete={handleDelete}
-            />
-          ))}
-        </AnimatePresence>
-
-        {/* Spacer für FAB */}
+        {/* Platz für den Knopf "Outfit erstellen" */}
         <div className="h-20" />
       </div>
 
-      {/* OutfitBuilder */}
       <OutfitBuilder
         open={builderOpen}
         onClose={() => setBuilderOpen(false)}
-        onSaved={handleSaved}
+        onSaved={upsert}
+        onDeleted={(id) => setOutfits((prev) => prev.filter((o) => o.id !== id))}
         items={items}
         watches={watches}
         fragrances={fragrances}

@@ -1,311 +1,263 @@
 /**
- * OutfitBuilder – Outfit manuell zusammenstellen oder aus einem Vorschlag importieren.
- * Wird als Fullscreen-Overlay geöffnet.
+ * OutfitBuilder – einen Look zusammenstellen, bearbeiten oder einen Vorschlag des Stylisten übernehmen.
+ * Vollbild-Seite: oben wächst der Flat-Lay mit, darunter Teile, Uhr/Duft/Accessoire, Anlass,
+ * Name und das Urteil des Stylisten.
  *
  * Props:
- *   open          – boolean
- *   onClose       – () => void
- *   onSaved       – (outfit) => void  – nach erfolgreichem Speichern
- *   items         – ClothingItem[]    – alle Kleidungsstücke des Nutzers
- *   watches       – Watch[]
- *   fragrances    – Fragrance[]
- *   accessories   – Accessory[]
- *   meta          – API-Meta-Objekt (occasions, seasons, …)
- *   useAiImages   – boolean
- *   prefill       – optional: { item_ids, watch_id, fragrance_id, accessory_id, occasion, season, weather, title, why }
- *                   Befüllt den Builder mit einem Vorschlag vom Outfit-Generator
+ *   open, onClose
+ *   onSaved(outfit)   – nach dem Speichern
+ *   onDeleted(id)     – nach dem Löschen (nur beim Bearbeiten)
+ *   items, watches, fragrances, accessories – die Sammlungen des Nutzers
+ *   meta              – /api/meta (occasions, seasons, category_groups)
+ *   useAiImages
+ *   prefill           – { _editId?, item_ids, watch_id, fragrance_id, accessory_id, occasion, season, weather, title, why, ai_rating? }
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { ArrowLeft, Check, Gem, Loader2, Plus, Search, Sparkles, Trash2, Watch as WatchIcon, Droplets, X } from "lucide-react";
 import { api } from "../api";
+import Picker, { Dropdown } from "./boutique/Picker";
+import FlatLay, { layerSort } from "./boutique/FlatLay";
+import { pickThumb } from "./boutique/GarmentCard";
+import ScoreRing from "./boutique/ScoreRing";
+import PinnedPhoto from "./boutique/PinnedPhoto";
 
-// ── Hilfsfunktionen ──────────────────────────────────────────────────
+const WEATHER = ["warm und sonnig", "angenehm", "kühl", "kalt", "regnerisch"];
+const nameOf = (entry) => {
+  if (!entry) return "";
+  const joined = [entry.brand, entry.name || entry.model || entry.type].filter(Boolean).join(" ");
+  return joined.replace(/^(.+) \1/, "$1");
+};
 
-function pickThumb(item, useAiImages) {
-  if (useAiImages && item?.has_ai_image) {
-    return item.ai_thumbnail_url || item.ai_image_url || item.thumbnail_url;
-  }
-  return item?.thumbnail_url || item?.image_url || "";
-}
-
-function Spinner({ className = "w-4 h-4 border-clay-500" }) {
-  return (
-    <motion.span
-      className={`inline-block border-2 border-t-transparent rounded-full ${className}`}
-      animate={{ rotate: 360 }}
-      transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
-    />
-  );
-}
-
-// ── KI-Bewertungs-Popup ──────────────────────────────────────────────
-
-function RatingPopup({ rating, onClose }) {
-  const score = rating?.score ?? 0;
-  const color =
-    score >= 75 ? "text-emerald-600" : score >= 50 ? "text-amber-500" : "text-clay-500";
-  const ring =
-    score >= 75 ? "stroke-emerald-500" : score >= 50 ? "stroke-amber-400" : "stroke-clay-500";
-
-  const circumference = 2 * Math.PI * 22;
-  const dash = (score / 100) * circumference;
-
-  return (
-    <motion.div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-    >
-      <div className="absolute inset-0 bg-ink-900/50 backdrop-blur-sm" onClick={onClose} />
+// ── Das Urteil des Stylisten ─────────────────────────────────────────
+function RatingSheet({ rating, onClose }) {
+  return createPortal(
+    <motion.div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="absolute inset-0 bg-ink-900/35 backdrop-blur-[2px]" onClick={onClose} />
       <motion.div
-        className="relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl shadow-xl p-6 space-y-5"
+        className="relative max-h-[86vh] w-full overflow-y-auto rounded-t-[28px] bg-[#fbfaf7] p-6 sm:max-w-md sm:rounded-[28px]"
         style={{ paddingBottom: "max(env(safe-area-inset-bottom), 1.5rem)" }}
-        initial={{ y: "100%" }}
+        initial={{ y: 40 }}
         animate={{ y: 0 }}
-        exit={{ y: "100%" }}
-        transition={{ type: "spring", stiffness: 320, damping: 32 }}
+        exit={{ y: 40 }}
+        transition={{ type: "spring", stiffness: 380, damping: 36 }}
       >
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-ink-900 text-lg">KI-Bewertung</h3>
-          <button onClick={onClose} className="text-ink-700/40 hover:text-ink-900 text-2xl leading-none">×</button>
+        <div className="flex items-start gap-4">
+          <ScoreRing score={rating.score ?? 0} size={56} />
+          <div className="min-w-0 flex-1">
+            <p className="label-caps text-muted">Urteil des Stylisten</p>
+            <p className="mt-1 font-display text-[22px] font-semibold leading-snug text-ink-900">{rating.verdict}</p>
+          </div>
+          <button onClick={onClose} aria-label="Schließen" className="-mr-2 -mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-ink-900 hover:bg-linen"><X size={19} /></button>
         </div>
-
-        {/* Score Ring */}
-        <div className="flex flex-col items-center gap-2">
-          <div className="relative w-20 h-20">
-            <svg className="w-20 h-20 -rotate-90" viewBox="0 0 50 50">
-              <circle cx="25" cy="25" r="22" fill="none" stroke="#f0ece8" strokeWidth="4" />
-              <motion.circle
-                cx="25" cy="25" r="22" fill="none" strokeWidth="4"
-                className={ring}
-                strokeLinecap="round"
-                strokeDasharray={`${circumference}`}
-                initial={{ strokeDashoffset: circumference }}
-                animate={{ strokeDashoffset: circumference - dash }}
-                transition={{ duration: 0.8, ease: "easeOut" }}
-              />
-            </svg>
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className={`text-xl font-bold tabular-nums ${color}`}>{score}</span>
-            </div>
-          </div>
-          <p className="text-sm font-medium text-ink-900 text-center">{rating?.verdict}</p>
-        </div>
-
-        {/* Stärken */}
-        {rating?.strengths?.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Was gut funktioniert</p>
-            {rating.strengths.map((s, i) => (
-              <div key={i} className="flex gap-2 text-sm text-ink-800">
-                <span className="text-emerald-500 shrink-0">✓</span>
-                <span>{s}</span>
-              </div>
-            ))}
+        {rating.strengths?.length > 0 && (
+          <div className="mt-6">
+            <p className="label-caps mb-2 text-muted">Was funktioniert</p>
+            <ul className="space-y-2">
+              {rating.strengths.map((s) => (
+                <li key={s} className="flex gap-2.5 text-[14.5px] leading-relaxed text-ink-800"><Check size={15} className="mt-1 flex-shrink-0 text-ink-900" />{s}</li>
+              ))}
+            </ul>
           </div>
         )}
-
-        {/* Hinweise */}
-        {rating?.suggestions?.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-amber-500">Hinweise</p>
-            {rating.suggestions.map((s, i) => (
-              <div key={i} className="flex gap-2 text-sm text-ink-800">
-                <span className="text-amber-400 shrink-0">→</span>
-                <span>{s}</span>
-              </div>
-            ))}
+        {rating.suggestions?.length > 0 && (
+          <div className="mt-5">
+            <p className="label-caps mb-2 text-muted">Hinweise</p>
+            <ul className="space-y-2">
+              {rating.suggestions.map((s) => (
+                <li key={s} className="flex gap-2.5 text-[14.5px] leading-relaxed text-ink-800"><span className="mt-0.5 flex-shrink-0 text-muted">→</span>{s}</li>
+              ))}
+            </ul>
           </div>
         )}
-
-        {/* Summary */}
-        {rating?.summary && (
-          <p className="text-sm text-ink-700/70 leading-relaxed border-t border-sand-100 pt-4">
-            {rating.summary}
-          </p>
-        )}
+        {rating.summary && <p className="mt-6 border-t border-hairline pt-5 font-display text-[18px] italic leading-snug text-ink-700">{rating.summary}</p>}
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body
   );
 }
 
-// ── Item-Auswahl-Sheet ───────────────────────────────────────────────
-
+// ── Teile aus der Garderobe wählen ───────────────────────────────────
 function ItemPickerSheet({ open, onClose, items, selectedIds, onToggle, useAiImages }) {
   const [q, setQ] = useState("");
+  useEffect(() => { if (open) setQ(""); }, [open]);
   const filtered = q.trim()
     ? items.filter((it) => {
-        const s = [it.name, it.category, it.color, it.brand, it.material]
-          .filter(Boolean).join(" ").toLowerCase();
+        const s = [it.name, it.category, it.color, it.brand, it.material].filter(Boolean).join(" ").toLowerCase();
         return q.toLowerCase().split(/\s+/).every((t) => s.includes(t));
       })
     : items;
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[55] flex flex-col bg-white"
+          className="fixed inset-0 z-[70] flex flex-col bg-paper"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
           initial={{ y: "100%" }}
           animate={{ y: 0 }}
           exit={{ y: "100%" }}
-          transition={{ type: "spring", stiffness: 300, damping: 30 }}
+          transition={{ type: "spring", stiffness: 320, damping: 34 }}
         >
-          {/* Header */}
-          <div className="flex-shrink-0 px-5 pt-5 pb-3 border-b border-sand-100 flex items-center gap-3">
-            <button onClick={onClose} className="text-ink-700/50 hover:text-ink-900 text-2xl leading-none">×</button>
-            <h2 className="font-semibold text-ink-900">Kleidung auswählen</h2>
-            <span className="ml-auto text-xs text-ink-700/40">{selectedIds.length} gewählt</span>
+          <div className="flex-shrink-0 px-5" style={{ paddingTop: "max(env(safe-area-inset-top), 0.75rem)" }}>
+            <div className="flex items-center gap-3 py-2">
+              <button onClick={onClose} aria-label="Schließen" className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen"><X size={20} /></button>
+              <h2 className="min-w-0 flex-1 font-display text-[26px] font-semibold text-ink-900">Teile wählen</h2>
+              <span className="text-[13px] tabular-nums text-muted">{selectedIds.length} gewählt</span>
+            </div>
+            <label className="mb-3 flex items-center gap-2.5 border-b border-ink-900/25 pb-2">
+              <Search size={16} className="text-muted" />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Farbe, Kategorie, Marke …" className="min-w-0 flex-1 bg-transparent text-[16px] text-ink-900 placeholder:text-muted/70 outline-none [&::-webkit-search-cancel-button]:appearance-none" />
+            </label>
           </div>
-          {/* Suche */}
-          <div className="flex-shrink-0 px-5 py-3">
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Suchen…"
-              className="w-full rounded-xl border border-sand-200 px-4 py-2.5 text-sm focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none"
-            />
-          </div>
-          {/* Grid */}
           <div className="flex-1 overflow-y-auto px-5 pb-4">
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
               {filtered.map((item) => {
-                const selected = selectedIds.includes(item.id);
+                const on = selectedIds.includes(item.id);
                 return (
-                  <button
-                    key={item.id}
-                    onClick={() => onToggle(item.id)}
-                    className={`relative rounded-2xl overflow-hidden aspect-square border-2 transition ${
-                      selected ? "border-clay-500 ring-2 ring-clay-500/30" : "border-transparent"
-                    }`}
-                  >
-                    <img
-                      src={pickThumb(item, useAiImages)}
-                      alt={item.name}
-                      className="w-full h-full object-cover"
-                    />
-                    {selected && (
-                      <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-clay-500 flex items-center justify-center shadow">
-                        <svg viewBox="0 0 16 16" fill="white" className="w-3 h-3">
-                          <path fillRule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
-                        </svg>
-                      </div>
-                    )}
-                    <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/60 to-transparent px-1.5 py-1">
-                      <p className="text-[10px] text-white truncate leading-tight">{item.name || item.category}</p>
+                  <button key={item.id} onClick={() => onToggle(item.id)} aria-pressed={on} className="text-left">
+                    <div className={`relative aspect-square overflow-hidden rounded-2xl bg-[#efede8] transition ${on ? "ring-2 ring-ink-900 ring-offset-2 ring-offset-paper" : ""}`}>
+                      <img src={pickThumb(item, useAiImages)} alt={item.name} className="h-full w-full object-contain" />
+                      {on && <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-paper"><Check size={14} /></span>}
                     </div>
+                    <p className="mt-1.5 line-clamp-2 text-[12px] leading-tight text-ink-800">{item.name || item.category}</p>
                   </button>
                 );
               })}
             </div>
-            {filtered.length === 0 && (
-              <p className="text-center text-sm text-ink-700/40 py-10">Keine Treffer</p>
-            )}
+            {filtered.length === 0 && <p className="py-10 text-center text-[14px] text-muted">Nichts gefunden.</p>}
           </div>
-          {/* Confirm */}
-          <div className="flex-shrink-0 px-5 py-4 border-t border-sand-100">
-            <button
-              onClick={onClose}
-              className="w-full rounded-xl bg-clay-500 text-white font-medium py-3 hover:bg-clay-600 transition"
-            >
-              {selectedIds.length} Teil{selectedIds.length !== 1 ? "e" : ""} übernehmen
+          <div className="flex-shrink-0 border-t border-hairline px-5 py-3">
+            <button onClick={onClose} className="h-12 w-full rounded-full bg-ink-900 text-[15px] font-medium text-paper">
+              {selectedIds.length ? `${selectedIds.length} ${selectedIds.length === 1 ? "Teil" : "Teile"} übernehmen` : "Fertig"}
             </button>
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
+  );
+}
+
+// ── Uhr, Duft oder Accessoire ────────────────────────────────────────
+function ExtraRow({ title, Icon, entries, current, onPick, useAiImages, divider }) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef(null);
+  return (
+    <div className={`flex items-center gap-3 py-3 ${divider ? "border-t border-hairline" : ""}`}>
+      {current ? (
+        <img src={pickThumb(current, useAiImages)} alt="" className="h-12 w-12 flex-shrink-0 rounded-xl bg-[#efede8] object-contain" />
+      ) : (
+        <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl border border-dashed border-ink-900/20 text-muted"><Icon size={18} strokeWidth={1.5} /></span>
+      )}
+      <button ref={anchorRef} type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="min-w-0 flex-1 text-left">
+        <span className="label-caps block text-muted">{title}</span>
+        <span className={`block truncate text-[15px] ${current ? "text-ink-900" : "text-muted"}`}>{current ? nameOf(current) : `${title} wählen`}</span>
+      </button>
+      {current && (
+        <button type="button" onClick={() => onPick(null)} aria-label={`${title} entfernen`} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-linen hover:text-ink-900"><X size={16} /></button>
+      )}
+      <Dropdown
+        anchorRef={anchorRef}
+        open={open}
+        label={title}
+        minWidth={280}
+        options={entries.map((e) => ({ value: e.id, label: nameOf(e) || title, image: pickThumb(e, useAiImages) }))}
+        selected={current?.id ?? ""}
+        allowEmpty={false}
+        onPick={(id) => { setOpen(false); onPick(id); }}
+        onClose={() => setOpen(false)}
+      />
+    </div>
+  );
+}
+
+function Section({ title, action, children }) {
+  return (
+    <section>
+      <div className="mb-3 flex items-center justify-between border-b border-hairline pb-2">
+        <h3 className="label-caps text-ink-900">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
   );
 }
 
 // ── Haupt-Komponente ─────────────────────────────────────────────────
-
 export default function OutfitBuilder({
   open,
   onClose,
   onSaved,
+  onDeleted,
   items = [],
   watches = [],
   fragrances = [],
   accessories = [],
   meta,
-  useAiImages = false,
+  useAiImages = true,
   prefill = null,
 }) {
-  // Outfit-Daten
   const [selectedItemIds, setSelectedItemIds] = useState([]);
-  const [selectedWatchId, setSelectedWatchId] = useState(null);
-  const [selectedFragranceId, setSelectedFragranceId] = useState(null);
-  const [selectedAccessoryId, setSelectedAccessoryId] = useState(null);
+  const [watchId, setWatchId] = useState(null);
+  const [fragranceId, setFragranceId] = useState(null);
+  const [accessoryId, setAccessoryId] = useState(null);
   const [occasion, setOccasion] = useState("");
   const [season, setSeason] = useState("");
   const [weather, setWeather] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [savedId, setSavedId] = useState(null); // gesetzt beim Bearbeiten: Speichern aktualisiert statt neu anzulegen
+  const [tryonUrl, setTryonUrl] = useState("");      // gespeicherte Anprobe
+  const [pendingTryon, setPendingTryon] = useState(null); // Anprobe vom Stylisten, wird beim Speichern übernommen
+  const [tryonBusy, setTryonBusy] = useState(false);
+  const [tryonFresh, setTryonFresh] = useState(false);
 
-  // UI-State
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [rating, setRating] = useState(null);
   const [ratingOpen, setRatingOpen] = useState(false);
-  const [rating_loading, setRatingLoading] = useState(false);
+  const [ratingLoading, setRatingLoading] = useState(false);
   const [error, setError] = useState("");
-  const [savedId, setSavedId] = useState(null); // ID des bereits gespeicherten Outfits (für Rate-Call)
 
-  // Prefill wenn ein Vorschlag exportiert wird
   useEffect(() => {
     if (!open) return;
-    if (prefill) {
-      setSelectedItemIds(prefill.item_ids || []);
-      setSelectedWatchId(prefill.watch_id || null);
-      setSelectedFragranceId(prefill.fragrance_id || null);
-      setSelectedAccessoryId(prefill.accessory_id || null);
-      setOccasion(prefill.occasion || "");
-      setSeason(prefill.season || "");
-      setWeather(prefill.weather || "");
-      setTitle(prefill.title || "");
-      setDescription(prefill.why || prefill.description || "");
-      // Bei Bearbeitung: bekannte ID vorausfüllen damit save() kein Duplikat erzeugt
-      setSavedId(prefill._editId || null);
-    } else {
-      // Reset
-      setSelectedItemIds([]);
-      setSelectedWatchId(null);
-      setSelectedFragranceId(null);
-      setSelectedAccessoryId(null);
-      setOccasion("");
-      setSeason("");
-      setWeather("");
-      setTitle("");
-      setDescription("");
-    }
-    setRating(null);
-    setSavedId(null);
+    const p = prefill || {};
+    setSelectedItemIds(p.item_ids || []);
+    setWatchId(p.watch_id || null);
+    setFragranceId(p.fragrance_id || null);
+    setAccessoryId(p.accessory_id || null);
+    setOccasion(p.occasion || "");
+    setSeason(p.season || "");
+    setWeather(p.weather || "");
+    setTitle(p.title || "");
+    setDescription(p.why || p.description || "");
+    setSavedId(p._editId || null);
+    setRating(p.ai_rating || null);
+    setTryonUrl(p.tryon_url || "");
+    setPendingTryon(p.tryon || null);
+    setTryonFresh(false);
+    setRatingOpen(false);
     setError("");
   }, [open, prefill]);
 
-  function toggleItem(id) {
-    setSelectedItemIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
-    );
-  }
-
-  const selectedItems = selectedItemIds
-    .map((id) => items.find((it) => it.id === id))
-    .filter(Boolean);
-
-  const currentWatch = watches.find((w) => w.id === selectedWatchId) || null;
-  const currentFragrance = fragrances.find((f) => f.id === selectedFragranceId) || null;
-  const currentAccessory = accessories.find((a) => a.id === selectedAccessoryId) || null;
+  const toggleItem = (id) => setSelectedItemIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
+  const selectedItems = useMemo(
+    () => layerSort(selectedItemIds.map((id) => items.find((it) => it.id === id)).filter(Boolean), meta?.category_groups),
+    [selectedItemIds, items, meta]
+  );
+  const currentWatch = watches.find((w) => w.id === watchId) || null;
+  const currentFragrance = fragrances.find((f) => f.id === fragranceId) || null;
+  const currentAccessory = accessories.find((a) => a.id === accessoryId) || null;
 
   const payload = {
     item_ids: selectedItemIds,
-    watch_id: selectedWatchId,
-    fragrance_id: selectedFragranceId,
-    accessory_id: selectedAccessoryId,
+    watch_id: watchId,
+    fragrance_id: fragranceId,
+    accessory_id: accessoryId,
     occasion,
     season,
     weather,
@@ -313,21 +265,46 @@ export default function OutfitBuilder({
     description: description.trim(),
   };
 
-  async function save() {
-    if (selectedItemIds.length === 0) {
-      setError("Wähle mindestens ein Kleidungsstück aus.");
-      return;
+  async function persist() {
+    let saved = savedId ? await api.updateSavedOutfit(savedId, payload) : await api.createSavedOutfit(payload);
+    setSavedId(saved.id);
+    if (!title) setTitle(saved.title);
+    if (!description) setDescription(saved.description || "");
+    // Eine Anprobe aus den Vorschlägen des Stylisten wird mit dem Look gespeichert, ohne neu zu generieren
+    if (pendingTryon && !tryonUrl) {
+      saved = await api.saveOutfitTryon(saved.id, { image_base64: pendingTryon.base64, image_mime: pendingTryon.mime });
+      setTryonUrl(saved.tryon_url);
+      setPendingTryon(null);
     }
+    onSaved?.(saved);
+    return saved;
+  }
+
+  // Neue Anprobe zum Look: wird gespeichert und ersetzt die vorige
+  async function makeTryon() {
+    if (!selectedItemIds.length) return setError("Wähle mindestens ein Teil aus.");
+    setTryonBusy(true);
+    setError("");
+    try {
+      const saved = await persist();
+      const updated = await api.saveOutfitTryon(saved.id);
+      setTryonFresh(true);
+      setTryonUrl(updated.tryon_url);
+      setPendingTryon(null);
+      onSaved?.(updated);
+    } catch (e) {
+      setError(e.message || "Anprobe fehlgeschlagen.");
+    } finally {
+      setTryonBusy(false);
+    }
+  }
+
+  async function save() {
+    if (!selectedItemIds.length) return setError("Wähle mindestens ein Teil aus.");
     setSaving(true);
     setError("");
     try {
-      const saved = savedId
-        ? await api.updateSavedOutfit(savedId, payload)
-        : await api.createSavedOutfit(payload);
-      setSavedId(saved.id);
-      if (!title) setTitle(saved.title);
-      if (!description) setDescription(saved.description || "");
-      onSaved(saved);
+      await persist();
       onClose();
     } catch (e) {
       setError(e.message || "Speichern fehlgeschlagen.");
@@ -336,36 +313,14 @@ export default function OutfitBuilder({
     }
   }
 
-  async function rateOutfit() {
-    // Zuerst speichern/updaten falls nötig
-    let idToRate = savedId;
-    if (!idToRate) {
-      if (selectedItemIds.length === 0) {
-        setError("Wähle mindestens ein Kleidungsstück aus.");
-        return;
-      }
-      setSaving(true);
-      setError("");
-      try {
-        const saved = await api.createSavedOutfit(payload);
-        idToRate = saved.id;
-        setSavedId(saved.id);
-        if (!title) setTitle(saved.title);
-        if (!description) setDescription(saved.description || "");
-        onSaved(saved);
-      } catch (e) {
-        setError(e.message || "Speichern fehlgeschlagen.");
-        setSaving(false);
-        return;
-      } finally {
-        setSaving(false);
-      }
-    }
-
+  async function rate() {
+    if (!selectedItemIds.length) return setError("Wähle mindestens ein Teil aus.");
     setRatingLoading(true);
+    setError("");
     try {
-      const result = await api.rateSavedOutfit(idToRate);
-      setRating(result);
+      // Bewertet wird der gespeicherte Stand
+      const saved = await persist();
+      setRating(await api.rateSavedOutfit(saved.id));
       setRatingOpen(true);
     } catch (e) {
       setError(e.message || "Bewertung fehlgeschlagen.");
@@ -374,366 +329,174 @@ export default function OutfitBuilder({
     }
   }
 
-  const occasions = meta?.occasions || [];
-  const seasons = meta?.seasons || [];
+  async function remove() {
+    if (!savedId || !confirm(`„${title || "Dieser Look"}“ wirklich löschen?`)) return;
+    setDeleting(true);
+    try {
+      await api.deleteSavedOutfit(savedId);
+      onDeleted?.(savedId);
+      onClose();
+    } catch (e) {
+      setError(e.message || "Löschen fehlgeschlagen.");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
-  const WEATHER_OPTIONS = [
-    { value: "warm und sonnig", icon: "☀️" },
-    { value: "angenehm", icon: "🌤️" },
-    { value: "kühl", icon: "🌥️" },
-    { value: "kalt", icon: "🧊" },
-    { value: "regnerisch", icon: "🌧️" },
-  ];
+  const editing = Boolean(prefill?._editId);
 
   return (
     <>
       <AnimatePresence>
         {open && (
           <motion.div
-            className="fixed inset-0 z-50 flex flex-col bg-sand-50"
-            style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 24 }}
-            transition={{ duration: 0.22 }}
+            className="fixed inset-0 z-50 flex flex-col bg-paper"
+            initial={{ opacity: 0, x: 40 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 40 }}
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
           >
-            {/* Header */}
-            <div
-              className="flex-shrink-0 px-5 pb-4 border-b border-sand-100 bg-sand-50/90 backdrop-blur-md flex items-center gap-3"
-              style={{ paddingTop: "max(env(safe-area-inset-top), 1rem)" }}
-            >
-              <button onClick={onClose} className="text-ink-700/50 hover:text-ink-900 text-2xl leading-none mr-1">×</button>
-              <h2 className="font-bold text-ink-900 text-lg flex-1">Outfit zusammenstellen</h2>
-              <button
-                onClick={save}
-                disabled={saving || selectedItemIds.length === 0}
-                className="rounded-xl bg-clay-500 text-white text-sm font-medium px-4 py-2 hover:bg-clay-600 transition disabled:opacity-40 flex items-center gap-1.5"
-              >
-                {saving ? <Spinner className="w-3.5 h-3.5 border-white" /> : null}
-                Speichern
-              </button>
+            {/* Kopfleiste */}
+            <div className="flex-shrink-0 bg-paper/90 backdrop-blur-md" style={{ paddingTop: "max(env(safe-area-inset-top), 0.5rem)" }}>
+              <div className="mx-auto flex max-w-lg items-center gap-2 px-4 py-2">
+                <button onClick={onClose} aria-label="Zurück" className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen"><ArrowLeft size={20} /></button>
+                <p className="min-w-0 flex-1 truncate text-center font-display text-[19px] font-semibold text-ink-900">{editing ? "Look bearbeiten" : "Neuer Look"}</p>
+                {editing ? (
+                  <button onClick={remove} disabled={deleting} aria-label="Look löschen" className="flex h-11 w-11 items-center justify-center rounded-full text-clay-600 hover:bg-linen disabled:opacity-40">
+                    {deleting ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}
+                  </button>
+                ) : <span className="w-11" />}
+              </div>
             </div>
 
-            {/* Scroll-Content */}
-            <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto max-w-lg space-y-9 px-5 pb-6 pt-2">
+                {error && <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
 
-              {error && (
-                <div className="rounded-xl bg-clay-500/10 text-clay-600 text-sm px-4 py-3">{error}</div>
-              )}
-
-              {/* ── Kleidung ── */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-ink-900">Kleidung</h3>
-                  <button
-                    onClick={() => setPickerOpen(true)}
-                    className="text-sm text-clay-500 font-medium hover:text-clay-600 transition"
-                  >
-                    + Teile auswählen
-                  </button>
-                </div>
-
-                {selectedItems.length === 0 ? (
-                  <button
-                    onClick={() => setPickerOpen(true)}
-                    className="w-full rounded-2xl border-2 border-dashed border-sand-200 py-10 flex flex-col items-center gap-2 text-ink-700/40 hover:border-clay-400 hover:text-clay-500 transition"
-                  >
-                    <span className="text-3xl">👕</span>
-                    <span className="text-sm">Teile antippen zum Hinzufügen</span>
-                  </button>
-                ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
-                    {selectedItems.map((item) => (
-                      <div key={item.id} className="relative">
-                        <button
-                          onClick={() => setPickerOpen(true)}
-                          className="w-full aspect-square rounded-2xl overflow-hidden bg-sand-100"
-                        >
-                          <img
-                            src={pickThumb(item, useAiImages)}
-                            alt={item.name}
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                        <button
-                          onClick={() => toggleItem(item.id)}
-                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-ink-900 text-white text-xs leading-none flex items-center justify-center shadow"
-                        >
-                          ×
-                        </button>
-                        <p className="text-[10px] text-ink-700/60 truncate mt-1 text-center">
-                          {item.name || item.category}
-                        </p>
-                      </div>
-                    ))}
-                    <button
-                      onClick={() => setPickerOpen(true)}
-                      className="aspect-square rounded-2xl border-2 border-dashed border-sand-200 flex items-center justify-center text-ink-700/30 hover:border-clay-400 hover:text-clay-500 transition text-2xl"
-                    >
-                      +
+                {/* Der Look wächst mit */}
+                <FlatLay
+                  pieces={selectedItems}
+                  useAiImages={useAiImages}
+                  animate
+                  empty={
+                    <button onClick={() => setPickerOpen(true)} className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-[24px] border border-dashed border-ink-900/20 text-muted hover:border-ink-900/40 hover:text-ink-900">
+                      <Plus size={22} strokeWidth={1.5} />
+                      <span className="text-[14px]">Teile aus deiner Garderobe wählen</span>
                     </button>
-                  </div>
+                  }
+                />
+
+                {/* Die gespeicherte Anprobe des Looks */}
+                {selectedItems.length > 0 && (
+                  <Section
+                    title="Anprobe"
+                    action={
+                      <button onClick={makeTryon} disabled={tryonBusy} className="flex items-center gap-1.5 text-[13px] font-medium text-ink-900 disabled:opacity-40">
+                        {tryonBusy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                        {tryonUrl || pendingTryon ? "Neu anprobieren" : "Anprobe erstellen"}
+                      </button>
+                    }
+                  >
+                    {tryonUrl || pendingTryon || tryonBusy ? (
+                      <PinnedPhoto
+                        src={pendingTryon && !tryonUrl ? `data:${pendingTryon.mime};base64,${pendingTryon.base64}` : tryonUrl || null}
+                        loading={tryonBusy}
+                        caption={title || "Dein Look"}
+                        arrive={tryonFresh}
+                      />
+                    ) : (
+                      <p className="text-[14px] leading-relaxed text-muted">So sähe der Look getragen aus. Die Anprobe wird mit dem Look gespeichert; du kannst sie jederzeit neu erstellen.</p>
+                    )}
+                  </Section>
                 )}
-              </section>
 
-              {/* ── Extras ── */}
-              {(watches.length > 0 || fragrances.length > 0 || accessories.length > 0) && (
-                <section className="space-y-3">
-                  <h3 className="text-sm font-semibold text-ink-900">Extras</h3>
-                  <div className="space-y-2">
+                <Section
+                  title={`Teile${selectedItems.length ? ` · ${selectedItems.length}` : ""}`}
+                  action={<button onClick={() => setPickerOpen(true)} className="flex items-center gap-1 text-[13px] font-medium text-ink-900"><Plus size={14} />Hinzufügen</button>}
+                >
+                  {selectedItems.length > 0 ? (
+                    <ul className="divide-y divide-hairline">
+                      {selectedItems.map((item) => (
+                        <li key={item.id} className="flex items-center gap-3 py-2.5">
+                          <img src={pickThumb(item, useAiImages)} alt="" className="h-12 w-12 flex-shrink-0 rounded-xl bg-[#efede8] object-contain" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-display text-[17px] font-semibold text-ink-900">{item.name || item.category}</p>
+                            <p className="label-caps truncate text-muted">{[item.brand, item.category].filter(Boolean).join(" · ")}</p>
+                          </div>
+                          <button onClick={() => toggleItem(item.id)} aria-label={`${item.name} entfernen`} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-linen hover:text-ink-900"><X size={16} /></button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[14px] text-muted">Noch keine Teile gewählt.</p>
+                  )}
+                </Section>
 
-                    {/* Uhr */}
-                    {watches.length > 0 && (
-                      <div className="bg-white rounded-2xl border border-sand-100 p-3 flex items-center gap-3">
-                        {currentWatch ? (
-                          <>
-                            <img
-                              src={pickThumb(currentWatch, useAiImages)}
-                              className="w-12 h-12 rounded-xl object-cover flex-shrink-0"
-                              alt={currentWatch.name}
-                            />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-[10px] font-medium uppercase tracking-wide text-ink-700/40">⌚ Uhr</p>
-                              <p className="text-sm font-medium text-ink-900 truncate">
-                                {currentWatch.name || [currentWatch.brand, currentWatch.model].filter(Boolean).join(" ")}
-                              </p>
-                            </div>
-                            <button onClick={() => setSelectedWatchId(null)} className="text-ink-700/30 hover:text-clay-500 text-lg leading-none">×</button>
-                          </>
-                        ) : (
-                          <select
-                            value=""
-                            onChange={(e) => setSelectedWatchId(Number(e.target.value) || null)}
-                            className="flex-1 text-sm text-ink-700/60 bg-transparent outline-none"
-                          >
-                            <option value="">⌚ Uhr hinzufügen…</option>
-                            {watches.map((w) => (
-                              <option key={w.id} value={w.id}>
-                                {w.name || [w.brand, w.model].filter(Boolean).join(" ") || "Uhr"}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    )}
+                {(watches.length > 0 || fragrances.length > 0 || accessories.length > 0) && (
+                  <Section title="Dazu">
+                    {watches.length > 0 && <ExtraRow title="Uhr" Icon={WatchIcon} entries={watches} current={currentWatch} onPick={setWatchId} useAiImages={useAiImages} />}
+                    {fragrances.length > 0 && <ExtraRow title="Duft" Icon={Droplets} entries={fragrances} current={currentFragrance} onPick={setFragranceId} useAiImages={useAiImages} divider />}
+                    {accessories.length > 0 && <ExtraRow title="Accessoire" Icon={Gem} entries={accessories} current={currentAccessory} onPick={setAccessoryId} useAiImages={useAiImages} divider />}
+                  </Section>
+                )}
 
-                    {/* Accessoire */}
-                    {accessories.length > 0 && (
-                      <div className="bg-white rounded-2xl border border-sand-100 p-3 flex items-center gap-3">
-                        {currentAccessory ? (
-                          <>
-                            <img
-                              src={pickThumb(currentAccessory, useAiImages)}
-                              className="w-12 h-12 rounded-xl object-cover flex-shrink-0"
-                              alt={currentAccessory.name}
-                            />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-[10px] font-medium uppercase tracking-wide text-ink-700/40">💎 Accessoire</p>
-                              <p className="text-sm font-medium text-ink-900 truncate">
-                                {currentAccessory.name || currentAccessory.type}
-                              </p>
-                            </div>
-                            <button onClick={() => setSelectedAccessoryId(null)} className="text-ink-700/30 hover:text-clay-500 text-lg leading-none">×</button>
-                          </>
-                        ) : (
-                          <select
-                            value=""
-                            onChange={(e) => setSelectedAccessoryId(Number(e.target.value) || null)}
-                            className="flex-1 text-sm text-ink-700/60 bg-transparent outline-none"
-                          >
-                            <option value="">💎 Accessoire hinzufügen…</option>
-                            {accessories.map((a) => (
-                              <option key={a.id} value={a.id}>
-                                {a.name || a.type || "Accessoire"}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Duft */}
-                    {fragrances.length > 0 && (
-                      <div className="bg-white rounded-2xl border border-sand-100 p-3 flex items-center gap-3">
-                        {currentFragrance ? (
-                          <>
-                            <img
-                              src={pickThumb(currentFragrance, useAiImages)}
-                              className="w-12 h-12 rounded-xl object-cover flex-shrink-0"
-                              alt={currentFragrance.name}
-                            />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-[10px] font-medium uppercase tracking-wide text-ink-700/40">🧴 Duft</p>
-                              <p className="text-sm font-medium text-ink-900 truncate">
-                                {[currentFragrance.brand, currentFragrance.name].filter(Boolean).join(" ")}
-                              </p>
-                            </div>
-                            <button onClick={() => setSelectedFragranceId(null)} className="text-ink-700/30 hover:text-clay-500 text-lg leading-none">×</button>
-                          </>
-                        ) : (
-                          <select
-                            value=""
-                            onChange={(e) => setSelectedFragranceId(Number(e.target.value) || null)}
-                            className="flex-1 text-sm text-ink-700/60 bg-transparent outline-none"
-                          >
-                            <option value="">🧴 Duft hinzufügen…</option>
-                            {fragrances.map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {[f.brand, f.name].filter(Boolean).join(" ") || "Duft"}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    )}
+                <Section title="Anlass & Wetter">
+                  <div className="grid grid-cols-2 gap-x-5 gap-y-6">
+                    <Picker label="Anlass" value={occasion} onChange={setOccasion} options={meta?.occasions || []} />
+                    <Picker label="Saison" value={season} onChange={setSeason} options={meta?.seasons || []} />
+                    <div className="col-span-2">
+                      <Picker label="Wetter" value={weather} onChange={setWeather} options={WEATHER} placeholder="Egal" emptyLabel="Egal" />
+                    </div>
                   </div>
+                </Section>
+
+                <Section title="Name">
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Leer lassen, dann benennt ihn der Stylist"
+                    className="w-full border-b border-ink-900/25 bg-transparent py-1.5 font-display text-[24px] font-semibold text-ink-900 placeholder:font-sans placeholder:text-[15px] placeholder:font-normal placeholder:text-muted/60 outline-none focus:border-ink-900"
+                  />
+                  <textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={3}
+                    placeholder="Beschreibung (optional)"
+                    className="mt-4 w-full resize-none border-b border-ink-900/25 bg-transparent py-2 font-display text-[17px] italic leading-snug text-ink-700 placeholder:font-sans placeholder:text-[15px] placeholder:not-italic placeholder:text-muted/60 outline-none focus:border-ink-900"
+                  />
+                </Section>
+
+                {/* Das Urteil des Stylisten */}
+                <section className="flex items-center gap-4 rounded-[22px] border border-hairline bg-[#fbfaf7] p-4">
+                  {rating ? <ScoreRing score={rating.score ?? 0} size={46} /> : <span className="flex h-[46px] w-[46px] items-center justify-center rounded-full border border-dashed border-ink-900/25 text-muted"><Sparkles size={18} strokeWidth={1.5} /></span>}
+                  <button type="button" onClick={() => rating && setRatingOpen(true)} disabled={!rating} className="min-w-0 flex-1 text-left">
+                    <span className="label-caps block text-muted">Urteil des Stylisten</span>
+                    <span className="mt-0.5 line-clamp-2 block text-[14px] leading-snug text-ink-800">{rating ? rating.verdict : "Was funktioniert, was fehlt noch?"}</span>
+                  </button>
+                  <button onClick={rate} disabled={ratingLoading || !selectedItemIds.length} className="flex h-10 flex-shrink-0 items-center gap-1.5 rounded-full border border-ink-900 px-4 text-[13px] font-medium text-ink-900 disabled:opacity-40">
+                    {ratingLoading && <Loader2 size={14} className="animate-spin" />}{rating ? "Neu" : "Bewerten"}
+                  </button>
                 </section>
-              )}
+              </div>
+            </div>
 
-              {/* ── Tags ── */}
-              <section className="space-y-4">
-                <h3 className="text-sm font-semibold text-ink-900">Tags</h3>
-
-                {/* Anlass */}
-                <div>
-                  <label className="text-xs font-medium text-ink-700/60 uppercase tracking-wide block mb-1.5">Anlass</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {occasions.map((o) => (
-                      <button
-                        key={o}
-                        onClick={() => setOccasion(occasion === o ? "" : o)}
-                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                          occasion === o
-                            ? "bg-clay-500 text-white"
-                            : "bg-white border border-sand-200 text-ink-700/70 hover:border-clay-400"
-                        }`}
-                      >
-                        {o}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Saison */}
-                <div>
-                  <label className="text-xs font-medium text-ink-700/60 uppercase tracking-wide block mb-1.5">Saison</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(seasons.length ? seasons : ["Frühling", "Sommer", "Herbst", "Winter", "ganzjährig"]).map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => setSeason(season === s ? "" : s)}
-                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                          season === s
-                            ? "bg-clay-500 text-white"
-                            : "bg-white border border-sand-200 text-ink-700/70 hover:border-clay-400"
-                        }`}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Wetter */}
-                <div>
-                  <label className="text-xs font-medium text-ink-700/60 uppercase tracking-wide block mb-1.5">Wetter <span className="normal-case text-ink-700/30">(optional)</span></label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {WEATHER_OPTIONS.map((w) => (
-                      <button
-                        key={w.value}
-                        onClick={() => setWeather(weather === w.value ? "" : w.value)}
-                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition flex items-center gap-1 ${
-                          weather === w.value
-                            ? "bg-clay-500 text-white"
-                            : "bg-white border border-sand-200 text-ink-700/70 hover:border-clay-400"
-                        }`}
-                      >
-                        <span>{w.icon}</span><span>{w.value}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </section>
-
-              {/* ── Titel & Beschreibung ── */}
-              <section className="space-y-3">
-                <h3 className="text-sm font-semibold text-ink-900">Name & Beschreibung</h3>
-                <p className="text-xs text-ink-700/50">Wird automatisch von der KI generiert – du kannst es anpassen.</p>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Outfit-Name, z.B. 'Casual Friday'"
-                  className="w-full rounded-xl border border-sand-200 bg-white px-4 py-2.5 text-sm focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition"
-                />
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={2}
-                  placeholder="Kurze Beschreibung (optional)…"
-                  className="w-full rounded-xl border border-sand-200 bg-white px-4 py-2.5 text-sm focus:border-clay-500 focus:ring-2 focus:ring-clay-500/20 outline-none transition resize-none"
-                />
-              </section>
-
-              {/* ── KI-Bewertung ── */}
-              <section className="bg-white rounded-2xl border border-sand-100 p-4 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-medium text-ink-900">✦ KI-Bewertung</p>
-                  <p className="text-xs text-ink-700/50 mt-0.5">Stärken erkennen, offensichtliche Schwächen aufdecken</p>
-                </div>
-                <button
-                  onClick={rateOutfit}
-                  disabled={rating_loading || selectedItemIds.length === 0}
-                  className="flex-shrink-0 rounded-xl bg-sand-100 text-ink-800 text-sm font-medium px-4 py-2 hover:bg-sand-200 transition disabled:opacity-40 flex items-center gap-1.5"
-                >
-                  {rating_loading ? <Spinner className="w-3.5 h-3.5 border-ink-700" /> : null}
-                  {rating ? "Neu bewerten" : "Bewerten"}
+            {/* Speichern bleibt in Reichweite */}
+            <div className="flex-shrink-0 border-t border-hairline bg-paper px-5 py-3" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 0.75rem)" }}>
+              <div className="mx-auto flex max-w-lg items-center gap-2">
+                <button onClick={onClose} className="h-12 rounded-full px-5 text-[15px] font-medium text-ink-700 hover:bg-linen">Abbrechen</button>
+                <button onClick={save} disabled={saving || !selectedItemIds.length} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper disabled:opacity-40">
+                  {saving ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />} {editing ? "Änderungen speichern" : "Look speichern"}
                 </button>
-              </section>
-
-              {/* Erneut bewerten – Ergebnis kurz anzeigen */}
-              {rating && !ratingOpen && (
-                <button
-                  onClick={() => setRatingOpen(true)}
-                  className="w-full text-left rounded-2xl bg-white border border-sand-100 px-4 py-3 flex items-center gap-3 hover:bg-sand-50 transition"
-                >
-                  <div className="w-10 h-10 rounded-full bg-clay-500/10 flex items-center justify-center flex-shrink-0">
-                    <span className={`text-sm font-bold ${rating.score >= 75 ? "text-emerald-600" : rating.score >= 50 ? "text-amber-500" : "text-clay-500"}`}>
-                      {rating.score}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs text-ink-700/50">Letzte Bewertung</p>
-                    <p className="text-sm text-ink-900 truncate">{rating.verdict}</p>
-                  </div>
-                  <svg viewBox="0 0 16 16" fill="currentColor" className="w-4 h-4 text-ink-700/30 flex-shrink-0">
-                    <path fillRule="evenodd" d="M6.22 4.22a.75.75 0 0 1 1.06 0l3.25 3.25a.75.75 0 0 1 0 1.06l-3.25 3.25a.75.75 0 0 1-1.06-1.06L8.94 8 6.22 5.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
-                  </svg>
-                </button>
-              )}
-
-              {/* Spacer für FAB */}
-              <div className="h-4" />
+              </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Item-Picker Sheet */}
-      <ItemPickerSheet
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        items={items}
-        selectedIds={selectedItemIds}
-        onToggle={toggleItem}
-        useAiImages={useAiImages}
-      />
+      <ItemPickerSheet open={pickerOpen} onClose={() => setPickerOpen(false)} items={items} selectedIds={selectedItemIds} onToggle={toggleItem} useAiImages={useAiImages} />
 
-      {/* KI-Bewertungs-Popup */}
       <AnimatePresence>
-        {ratingOpen && rating && (
-          <RatingPopup rating={rating} onClose={() => setRatingOpen(false)} />
-        )}
+        {ratingOpen && rating && <RatingSheet rating={rating} onClose={() => setRatingOpen(false)} />}
       </AnimatePresence>
     </>
   );

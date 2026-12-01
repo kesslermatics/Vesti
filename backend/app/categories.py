@@ -68,6 +68,7 @@ CATEGORY_GROUPS = [
             "Parka",
             "Daunenjacke",
             "Blazer",
+            "Sakko",
             "Weste",
             "Softshell",
             "Regenjacke",
@@ -107,7 +108,8 @@ CATEGORY_GROUPS = [
         ],
     },
     {
-        "group": "Accessoires",
+        # Nicht "Accessoires": so heißt schon die Sammlung für Schmuck, Taschen und Brillen.
+        "group": "Gürtel, Mützen & Schals",
         "items": [
             "Gürtel",
             "Mütze",
@@ -162,6 +164,48 @@ CATEGORY_GROUPS = [
 # Flache Liste aller Kategorien (fuer die KI und DB-Validierung)
 CATEGORIES = [item for group in CATEGORY_GROUPS for item in group["items"]]
 
+# Begriffe, die die KI oder Nutzer frei vergeben, auf die festen Kategorien abgebildet.
+# Ohne das landen solche Teile in keiner Gruppe ("Sonstiges") und fehlen in der Analyse.
+CATEGORY_ALIASES = {
+    "schuhe": "Halbschuhe",
+    "anzugschuhe": "Schnürschuhe",
+    "businessschuhe": "Schnürschuhe",
+    "lederschuhe": "Halbschuhe",
+    "derbys": "Schnürschuhe",
+    "oxfords": "Schnürschuhe",
+    "slipper": "Loafer",
+    "boots": "Stiefel",
+    "schnürboots": "Stiefel",
+    "schnürstiefel": "Stiefel",
+    "basecap": "Cap",
+    "baseballcap": "Cap",
+    "baseball cap": "Cap",
+    "trucker-cap": "Cap",
+    "kappe": "Mütze",
+    "schirmmütze": "Mütze",
+    "jackett": "Sakko",
+    "pulli": "Pullover",
+    "strickpullover": "Pullover",
+    "shirt": "T-Shirt",
+    "tshirt": "T-Shirt",
+    "hose": "Stoffhose",
+}
+_CANONICAL = {name.lower(): name for name in CATEGORIES}
+
+
+def normalize_category(value: str | None) -> str:
+    """Gibt die feste Kategorie zu einem freien Begriff zurück (Groß-/Kleinschreibung egal).
+
+    Unbekannte Begriffe bleiben unverändert, damit keine Information verloren geht.
+    """
+    raw = (value or "").strip()
+    key = raw.lower()
+    if key in _CANONICAL:
+        return _CANONICAL[key]
+    if key in CATEGORY_ALIASES:
+        return CATEGORY_ALIASES[key]
+    return raw
+
 # Uhren werden nicht mehr als Kleidungskategorie gefuehrt, sondern in der
 # eigenen Tabelle `watches` (siehe watches.py). Diese Kategorien stammen aus
 # der Zeit davor und werden beim Start einmalig migriert.
@@ -213,6 +257,7 @@ CATEGORY_DETAILS = {
     "Parka": ["füllung", "kapuze", "länge"],
     "Daunenjacke": ["füllung", "kapuze", "packbar"],
     "Blazer": ["knöpfe", "futter", "passform"],
+    "Sakko": ["knöpfe", "futter", "passform"],
     "Weste": ["verschluss", "futter"],
     "Softshell": ["wasserabweisend", "kapuze", "atmungsaktiv"],
     "Regenjacke": ["wasserdicht", "kapuze", "versiegelte_nähte"],

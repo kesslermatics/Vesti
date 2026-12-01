@@ -9,21 +9,18 @@ import {
 } from "./Field";
 import BrandField from "./BrandField";
 
-// Kleine Abschnitts-Überschrift, damit die vielen Felder nicht als Block wirken
+// Abschnitt wie im Bearbeiten-Formular der Kleidung: Etikett-Überschrift, darunter zwei Spalten
 function Section({ title, children, columns = 2 }) {
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-3">
-        <h4 className="text-xs font-semibold text-ink-900 uppercase tracking-wide">
-          {title}
-        </h4>
-        <div className="flex-1 h-px bg-sand-100" />
-      </div>
-      <div className={columns === 2 ? "grid grid-cols-2 gap-3" : "space-y-3"}>
-        {children}
-      </div>
-    </div>
+    <section>
+      <h3 className="label-caps mb-4 border-b border-hairline pb-2 text-ink-900">{title}</h3>
+      <div className={columns === 2 ? "grid grid-cols-2 gap-x-5 gap-y-6" : "space-y-6"}>{children}</div>
+    </section>
   );
+}
+
+function Hint({ children }) {
+  return <p className="text-[12.5px] leading-relaxed text-muted">{children}</p>;
 }
 
 function Wide({ children }) {
@@ -44,14 +41,14 @@ export function WatchFields({ data, update, meta, brands }) {
   const w = meta?.watches || {};
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-9">
       <Section title="Identifikation">
         <Wide>
           <TextField
             label="Name"
             value={data.name}
             onChange={(v) => update("name", v)}
-            placeholder="z.B. Omega Speedmaster Professional"
+            placeholder="z. B. Omega Speedmaster Professional"
           />
         </Wide>
         <BrandField
@@ -64,20 +61,20 @@ export function WatchFields({ data, update, meta, brands }) {
           label="Modell"
           value={data.model}
           onChange={(v) => update("model", v)}
-          placeholder="z.B. Moonwatch"
+          placeholder="z. B. Moonwatch"
         />
         <TextField
           label="Referenznummer"
           value={data.reference}
           onChange={(v) => update("reference", v)}
-          placeholder="z.B. 310.30.42.50"
+          placeholder="z. B. 310.30.42.50"
         />
         <NumberField
           label="Baujahr"
           value={data.year}
           onChange={(v) => update("year", v)}
           step="1"
-          placeholder="z.B. 2021"
+          placeholder="z. B. 2021"
         />
       </Section>
 
@@ -246,16 +243,14 @@ export function WatchFields({ data, update, meta, brands }) {
           min="1"
         />
         <Wide>
-          <p className="text-[11px] text-ink-700/50">
-            Nur für mechanische Werke relevant. Ohne Angabe wird mit fünf Jahren gerechnet,
-            gemessen ab dem letzten Service oder dem Kaufdatum.
-          </p>
+          <Hint>Nur für mechanische Werke relevant. Ohne Angabe wird mit fünf Jahren gerechnet, gemessen ab dem letzten Service oder dem Kaufdatum.</Hint>
         </Wide>
       </Section>
 
       <Section title="Notizen" columns={1}>
         <TextField
           label="Beschreibung"
+          multiline
           value={data.description}
           onChange={(v) => update("description", v)}
         />
@@ -263,7 +258,7 @@ export function WatchFields({ data, update, meta, brands }) {
           label="Eigene Notizen"
           value={data.notes}
           onChange={(v) => update("notes", v)}
-          placeholder="z.B. Geschenk zum Abschluss"
+          placeholder="z. B. Geschenk zum Abschluss"
         />
       </Section>
     </div>
@@ -279,14 +274,14 @@ export function FragranceFields({ data, update, meta, brands }) {
   const notes = flatNotes(meta);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-9">
       <Section title="Identifikation">
         <Wide>
           <TextField
             label="Duftname"
             value={data.name}
             onChange={(v) => update("name", v)}
-            placeholder="z.B. Sauvage Elixir"
+            placeholder="z. B. Sauvage Elixir"
           />
         </Wide>
         <BrandField
@@ -300,7 +295,7 @@ export function FragranceFields({ data, update, meta, brands }) {
           label="Linie"
           value={data.line}
           onChange={(v) => update("line", v)}
-          placeholder="z.B. Private Collection"
+          placeholder="z. B. Private Collection"
         />
         <SelectField
           label="Konzentration"
@@ -346,7 +341,7 @@ export function FragranceFields({ data, update, meta, brands }) {
             value={data.top_notes}
             onChange={(v) => update("top_notes", v)}
             suggestions={notes}
-            placeholder="z.B. Bergamotte"
+            placeholder="z. B. Bergamotte"
           />
         </Wide>
         <Wide>
@@ -355,7 +350,7 @@ export function FragranceFields({ data, update, meta, brands }) {
             value={data.heart_notes}
             onChange={(v) => update("heart_notes", v)}
             suggestions={notes}
-            placeholder="z.B. Lavendel"
+            placeholder="z. B. Lavendel"
           />
         </Wide>
         <Wide>
@@ -364,7 +359,7 @@ export function FragranceFields({ data, update, meta, brands }) {
             value={data.base_notes}
             onChange={(v) => update("base_notes", v)}
             suggestions={notes}
-            placeholder="z.B. Vanille"
+            placeholder="z. B. Vanille"
           />
         </Wide>
         <SelectField
@@ -427,6 +422,7 @@ export function FragranceFields({ data, update, meta, brands }) {
           <FillLevelSlider
             value={data.fill_level}
             onChange={(v) => update("fill_level", v)}
+            bottleSize={data.bottle_size}
           />
         </Wide>
         <TextField
@@ -452,16 +448,14 @@ export function FragranceFields({ data, update, meta, brands }) {
           step="1"
         />
         <Wide>
-          <p className="text-[11px] text-ink-700/50">
-            Das Öffnungsdatum bestimmt, wann Vesti vor dem Kippen warnt. Zitrische und
-            frische Düfte halten deutlich kürzer als schwere, harzige Basen.
-          </p>
+          <Hint>Das Öffnungsdatum bestimmt, wann Vesti vor dem Kippen warnt. Zitrische und frische Düfte halten deutlich kürzer als schwere, harzige Basen.</Hint>
         </Wide>
       </Section>
 
       <Section title="Notizen" columns={1}>
         <TextField
           label="Beschreibung"
+          multiline
           value={data.description}
           onChange={(v) => update("description", v)}
         />
@@ -469,44 +463,47 @@ export function FragranceFields({ data, update, meta, brands }) {
           label="Eigene Notizen"
           value={data.notes}
           onChange={(v) => update("notes", v)}
-          placeholder="z.B. hält an mir nur 4 Stunden"
+          placeholder="z. B. hält an mir nur 4 Stunden"
         />
       </Section>
     </div>
   );
 }
 
-// Füllstand als Schieberegler – schneller zu bedienen als ein Zahlenfeld
-export function FillLevelSlider({ value, onChange }) {
+// Füllstand als Flakon-Pegel: ziehen oder tippen. `onCommit` meldet erst den losgelassenen Wert,
+// damit beim Ziehen nicht jeder Zwischenschritt gespeichert wird.
+export function FillLevelSlider({ value, onChange, onCommit, bottleSize }) {
   const level = value ?? 100;
+  const low = level <= 15;
+  const commit = (e) => onCommit?.(Number(e.currentTarget.value));
   return (
-    <div className="block">
+    <div>
       <div className="flex items-baseline justify-between">
-        <span className="text-xs font-medium text-ink-700/70 uppercase tracking-wide">
-          Füllstand
-        </span>
-        <span
-          className={`text-sm font-semibold ${
-            level <= 15 ? "text-clay-600" : "text-ink-900"
-          }`}
-        >
-          {level} %
+        <span className="label-caps text-muted">Füllstand</span>
+        <span className={`text-[15px] font-semibold tabular-nums ${low ? "text-clay-600" : "text-ink-900"}`}>
+          {level} %{bottleSize ? <span className="ml-1.5 text-[13px] font-normal text-muted">≈ {Math.round((bottleSize * level) / 100)} ml</span> : null}
         </span>
       </div>
-      <input
-        type="range"
-        min="0"
-        max="100"
-        step="5"
-        value={level}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="mt-2 w-full accent-clay-500"
-      />
-      {level <= 15 && (
-        <p className="text-[11px] text-clay-600 mt-1">
-          Wird als knapp gewertet und in der Analyse als Nachkauf-Hinweis angezeigt.
-        </p>
-      )}
+      <div className="relative mt-2.5 h-9 overflow-hidden rounded-[12px] border border-hairline bg-[#fbfaf7]">
+        <div
+          className={`absolute inset-y-0 left-0 transition-[width] duration-150 ${low ? "bg-clay-500/70" : "bg-[#d9cfbf]"}`}
+          style={{ width: `${level}%` }}
+        />
+        {[25, 50, 75].map((t) => <span key={t} className="absolute inset-y-2 w-px bg-ink-900/10" style={{ left: `${t}%` }} />)}
+        <input
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          value={level}
+          aria-label="Füllstand"
+          onChange={(e) => onChange(Number(e.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+      </div>
+      {low && <p className="mt-1.5 text-[12.5px] text-clay-600">Wird knapp – taucht in der Analyse als Nachkauf-Hinweis auf.</p>}
     </div>
   );
 }
@@ -523,14 +520,14 @@ export function AccessoryFields({ data, update, meta, brands }) {
   // (wird hier nicht benötigt, nur als Referenz)
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-9">
       <Section title="Identifikation">
         <Wide>
           <TextField
             label="Name"
             value={data.name}
             onChange={(v) => update("name", v)}
-            placeholder="z.B. Goldener Solitär-Ring oder Louis Vuitton Neverfull MM"
+            placeholder="z. B. Goldener Solitär-Ring oder Louis Vuitton Neverfull MM"
           />
         </Wide>
         <BrandField
@@ -551,7 +548,7 @@ export function AccessoryFields({ data, update, meta, brands }) {
           label="Modell"
           value={data.model}
           onChange={(v) => update("model", v)}
-          placeholder="z.B. Neverfull MM oder Wayfarer"
+          placeholder="z. B. Neverfull MM oder Wayfarer"
         />
         <TextField
           label="Referenz / Seriennummer"
@@ -571,13 +568,13 @@ export function AccessoryFields({ data, update, meta, brands }) {
           label="Hauptmaterial"
           value={data.material}
           onChange={(v) => update("material", v)}
-          placeholder="z.B. Gelbgold, Kalbsleder, Acetat"
+          placeholder="z. B. Gelbgold, Kalbsleder, Acetat"
         />
         <TextField
           label="Zweites Material"
           value={data.secondary_material}
           onChange={(v) => update("secondary_material", v)}
-          placeholder="z.B. Leder-Futter, Edelstahl-Scharniere"
+          placeholder="z. B. Leder-Futter, Edelstahl-Scharniere"
         />
         <TextField
           label="Farbe"
@@ -588,7 +585,7 @@ export function AccessoryFields({ data, update, meta, brands }) {
           label="Stein / Besatz"
           value={data.stone}
           onChange={(v) => update("stone", v)}
-          placeholder="z.B. Diamant, Saphir, ohne Stein"
+          placeholder="z. B. Diamant, Saphir, ohne Stein"
         />
       </Section>
 
@@ -616,20 +613,23 @@ export function AccessoryFields({ data, update, meta, brands }) {
           label="Zustand"
           value={data.condition}
           onChange={(v) => update("condition", v)}
-          placeholder="z.B. neu, sehr gut, gebraucht"
+          placeholder="z. B. neu, sehr gut, gebraucht"
         />
-        <div className="flex items-center gap-3">
-          <input
-            type="checkbox"
-            id="auth_card"
-            checked={!!data.authenticity_card}
-            onChange={(e) => update("authenticity_card", e.target.checked ? 1 : 0)}
-            className="rounded accent-clay-500"
-          />
-          <label htmlFor="auth_card" className="text-sm text-ink-800">
-            Echtheitszertifikat / Papiere vorhanden
-          </label>
-        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={!!data.authenticity_card}
+          onClick={() => update("authenticity_card", data.authenticity_card ? 0 : 1)}
+          className="flex items-end gap-3 border-b border-ink-900/25 pb-2.5 text-left"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="label-caps block text-muted">Papiere</span>
+            <span className="mt-1 block text-[15px] text-ink-900">{data.authenticity_card ? "Zertifikat vorhanden" : "Keine Papiere"}</span>
+          </span>
+          <span className={`relative mb-0.5 h-6 w-10 flex-shrink-0 rounded-full transition ${data.authenticity_card ? "bg-ink-900" : "bg-hairline"}`}>
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-paper shadow transition-all ${data.authenticity_card ? "left-[18px]" : "left-0.5"}`} />
+          </span>
+        </button>
         <DateField
           label="Kaufdatum"
           value={data.purchase_date}
@@ -659,6 +659,7 @@ export function AccessoryFields({ data, update, meta, brands }) {
       <Section title="Notizen" columns={1}>
         <TextField
           label="Beschreibung"
+          multiline
           value={data.description}
           onChange={(v) => update("description", v)}
         />
@@ -666,7 +667,7 @@ export function AccessoryFields({ data, update, meta, brands }) {
           label="Eigene Notizen"
           value={data.notes}
           onChange={(v) => update("notes", v)}
-          placeholder="z.B. Geschenk zur Hochzeit, braucht Schuhputze"
+          placeholder="z. B. Geschenk zur Hochzeit, braucht Schuhputze"
         />
       </Section>
     </div>

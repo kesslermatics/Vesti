@@ -60,7 +60,7 @@ SLOT_BY_GROUP = {
     "Jacken & Mäntel": "Oberbekleidung",
     "Anzüge & Sets": "Komplett",
     "Schuhe": "Schuhe",
-    "Accessoires": "Accessoire",
+    "Gürtel, Mützen & Schals": "Accessoire",
     "Unterwäsche & Basics": "Basics",
     "Sport & Freizeit": "Sport",
     "Sonstiges": "Sonstiges",

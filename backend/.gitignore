@@ -4,3 +4,5 @@ __pycache__/
 vesti.db
 .venv/
 venv/
+# Lokale Kopie der Daten zum Testen (nie committen)
+local/

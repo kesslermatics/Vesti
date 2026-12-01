@@ -6,6 +6,7 @@ zu importieren.
 """
 
 import base64
+import hashlib
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -13,8 +14,10 @@ from fastapi.responses import Response
 
 from . import models
 
-# Cache-Header fuer Bilder: 7 Tage im Browser, 30 Tage im CDN
-IMAGE_CACHE = "public, max-age=604800, s-maxage=2592000, immutable"
+# Cache-Header fuer Bilder: eine Stunde im Browser, danach kurze Rueckfrage per ETag.
+# Nicht "immutable": die Adresse eines Bildes bleibt gleich, wenn es ersetzt wird
+# (neues Studiofoto, neue Analyse) – sonst zeigte der Browser tagelang das alte Bild.
+IMAGE_CACHE = "private, max-age=3600, must-revalidate"
 
 
 def raise_image_error(exc: Exception) -> None:
@@ -29,7 +32,9 @@ def raise_image_error(exc: Exception) -> None:
 
 
 def img_response(data: bytes, mime: str) -> Response:
-    return Response(content=data, media_type=mime, headers={"Cache-Control": IMAGE_CACHE})
+    # Fingerabdruck des Bildes; unveraendert beantwortet die Middleware in main.py mit 304.
+    etag = '"' + hashlib.md5(data).hexdigest()[:24] + '"'
+    return Response(content=data, media_type=mime, headers={"Cache-Control": IMAGE_CACHE, "ETag": etag})
 
 
 def api_base(request: Request) -> str:
