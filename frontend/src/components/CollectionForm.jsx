@@ -335,6 +335,18 @@ export function FragranceFields({ data, update, meta, brands }) {
           onChange={(v) => update("secondary_family", v)}
           options={f.families || []}
         />
+        {data.notes_layout === "linear" ? (
+          <Wide>
+            <TokenField
+              label="Duftnoten"
+              value={[...(data.top_notes || []), ...(data.heart_notes || []), ...(data.base_notes || [])]}
+              onChange={(v) => { update("top_notes", []); update("heart_notes", v); update("base_notes", []); }}
+              suggestions={notes}
+              placeholder="z. B. Lavendel"
+            />
+          </Wide>
+        ) : (
+          <>
         <Wide>
           <TokenField
             label="Kopfnoten"
@@ -343,8 +355,8 @@ export function FragranceFields({ data, update, meta, brands }) {
             suggestions={notes}
             placeholder="z. B. Bergamotte"
           />
-        </Wide>
-        <Wide>
+            </Wide>
+            <Wide>
           <TokenField
             label="Herznoten"
             value={data.heart_notes}
@@ -352,8 +364,8 @@ export function FragranceFields({ data, update, meta, brands }) {
             suggestions={notes}
             placeholder="z. B. Lavendel"
           />
-        </Wide>
-        <Wide>
+            </Wide>
+            <Wide>
           <TokenField
             label="Basisnoten"
             value={data.base_notes}
@@ -361,7 +373,9 @@ export function FragranceFields({ data, update, meta, brands }) {
             suggestions={notes}
             placeholder="z. B. Vanille"
           />
-        </Wide>
+            </Wide>
+          </>
+        )}
         <SelectField
           label="Sillage"
           value={data.sillage}

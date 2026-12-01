@@ -32,6 +32,7 @@ from .accessories import (
 from .auth import get_current_user
 from .brands import canonicalize
 from .database import get_db
+from .fragrance_lookup import lookup_fragrance
 from .fragrances import FRAGRANCE_BRANDS
 from .schemas import (
     AccessoryAnalyzeResponse,
@@ -91,6 +92,10 @@ FRAGRANCE_FIELDS: dict[str, str] = {
     "top_notes": "list", "heart_notes": "list", "base_notes": "list",
     "occasions": "list", "seasons": "list",
     "purchase_date": "date", "opened_at": "date",
+    # Herkunft der Noten (aus "Nachschlagen" übernommen)
+    "notes_layout": "str", "notes_source": "str", "notes_source_url": "str",
+    "notes_verified": "int", "accords": "list", "rating": "float", "rating_count": "int",
+    "production": "str", "versions": "versions",
 }
 
 
@@ -127,6 +132,48 @@ def _apply_updates(target: Any, payload: dict, fields: dict[str, str]) -> None:
             setattr(target, field, openai_service._str_list_from(raw))
         elif kind == "date":
             setattr(target, field, _parse_date(raw))
+        elif kind == "versions":
+            setattr(target, field, _clean_versions(raw))
+
+
+def _clean_versions(raw: Any) -> list[dict[str, Any]]:
+    """Versionen eines Dufts ({label, year, url}) – nur saubere Einträge mit Jahr."""
+    out = []
+    for v in raw if isinstance(raw, list) else []:
+        if not isinstance(v, dict):
+            continue
+        year = openai_service._int_or_none(v.get("year"))
+        if year:
+            out.append({"label": str(v.get("label") or "")[:160], "year": year, "url": str(v.get("url") or "")[:400]})
+    return out[:8]
+
+
+# Was aus dem Nachschlagen in einen Duft übernommen wird
+LOOKUP_FIELDS = ("top_notes", "heart_notes", "base_notes", "notes_layout", "accords", "rating", "rating_count", "production")
+
+
+def _apply_lookup(target: dict[str, Any], found: dict[str, Any]) -> None:
+    """Überträgt ein erfolgreiches Nachschlagen auf ein Duft-Dict (Analyse) – Noten aus der Quelle
+    ersetzen die geschätzten; Parfümeur und Jahr nur, wenn die Quelle sie kennt."""
+    for key in LOOKUP_FIELDS:
+        target[key] = found.get(key)
+    target["notes_source"] = found.get("source", "")
+    target["notes_source_url"] = found.get("source_url", "")
+    target["notes_verified"] = bool(found.get("source_verified"))
+    if found.get("versions"):
+        target["versions"] = _clean_versions(found["versions"])
+    if found.get("perfumer"):
+        target["perfumer"] = found["perfumer"]
+    if found.get("year"):
+        target["year"] = found["year"]
+
+
+def _lookup_safely(brand: str, name: str, concentration: str = "", line: str = "", year: int | None = None) -> dict[str, Any]:
+    """Nachschlagen ohne den Ablauf zu gefährden: Fehler zählen als "nicht gefunden"."""
+    try:
+        return lookup_fragrance(brand, name, concentration, year, line)
+    except Exception as exc:  # noqa: BLE001
+        return {"found": False, "reason": f"Nachschlagen fehlgeschlagen: {exc}"}
 
 
 def _fill_level_guard(value: Any) -> int | None:
@@ -252,6 +299,10 @@ def _fragrance_dict(f: models.Fragrance) -> dict[str, Any]:
         "base_notes": f.base_notes or [],
         "sillage": f.sillage,
         "longevity": f.longevity,
+        "notes_source": f.notes_source,
+        "accords": f.accords or [],
+        "rating": f.rating,
+        "production": f.production,
         "occasions": f.occasions or [],
         "seasons": f.seasons or [],
         "time_of_day": f.time_of_day,
@@ -809,6 +860,12 @@ def analyze_fragrance(
     if data.get("brand"):
         data["brand"] = canonicalize(data["brand"], known + FRAGRANCE_BRANDS)
 
+    # Erkannt? Dann die Noten auf Parfumo/Fragrantica nachschlagen statt sie zu schätzen.
+    if identified:
+        found = _lookup_safely(data.get("brand", ""), data.get("name", ""), data.get("concentration", ""), data.get("line", ""))
+        if found.get("found"):
+            _apply_lookup(data, found)
+
     return FragranceAnalyzeResponse(
         metadata=FragranceMetadata(**data),
         images=[
@@ -886,6 +943,9 @@ def create_fragrance(
     data["brand"] = brand
     data["quantity"] = max(1, data.get("quantity") or 1)
     data["fill_level"] = _fill_level_guard(data.get("fill_level"))
+    data["notes_verified"] = int(bool(data.get("notes_verified")))
+    data["versions"] = _clean_versions(data.get("versions"))
+    data["notes_checked_at"] = datetime.now(timezone.utc).replace(tzinfo=None) if data.get("notes_source") and data["notes_source"] != "eigene Angabe" else None
 
     frag = models.Fragrance(
         user_id=user.id,
@@ -929,7 +989,17 @@ def update_fragrance(
     user: models.User = Depends(get_current_user),
 ):
     frag = _get_owned(db, models.Fragrance, fragrance_id, user.id)
+    notes_before = (list(frag.top_notes or []), list(frag.heart_notes or []), list(frag.base_notes or []))
     _apply_updates(frag, payload, FRAGRANCE_FIELDS)
+
+    if "notes_source" in payload:
+        # Aus "Nachschlagen" übernommen
+        frag.notes_checked_at = datetime.now(timezone.utc).replace(tzinfo=None) if frag.notes_source else None
+    elif (list(frag.top_notes or []), list(frag.heart_notes or []), list(frag.base_notes or [])) != notes_before:
+        # Selbst geändert: die Quelle gilt nicht mehr
+        frag.notes_source = "eigene Angabe"
+        frag.notes_source_url = ""
+        frag.notes_verified = 0
 
     if "fill_level" in payload:
         frag.fill_level = _fill_level_guard(payload["fill_level"])
@@ -1012,7 +1082,7 @@ def reanalyze_fragrance(
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Analyse fehlgeschlagen: {exc}")
 
-    data.pop("identified", None)
+    identified = data.pop("identified", None)
     data.pop("confidence", None)
 
     for field, value in data.items():
@@ -1023,6 +1093,21 @@ def reanalyze_fragrance(
         if value in (None, "", []):
             continue
         setattr(frag, field, value)
+
+    # Noten nachschlagen; das Jahr nur mitgeben, wenn der Nutzer schon eine Version gewählt hat.
+    if identified:
+        chosen_year = frag.year if frag.versions else None
+        found = _lookup_safely(frag.brand, frag.name, frag.concentration, frag.line, chosen_year)
+        if found.get("found"):
+            update: dict[str, Any] = {}
+            _apply_lookup(update, found)
+            for key, value in update.items():
+                setattr(frag, key, int(value) if key == "notes_verified" else value)
+            frag.notes_checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        else:
+            frag.notes_source = ""
+            frag.notes_source_url = ""
+            frag.notes_verified = 0
 
     frag.needs_review = 0
 
@@ -1042,6 +1127,31 @@ def reanalyze_fragrance(
     db.commit()
     db.refresh(frag)
     return _fragrance_out(request, frag)
+
+
+@router.post("/api/fragrances/{fragrance_id}/lookup-notes")
+def lookup_fragrance_notes(
+    fragrance_id: int,
+    payload: dict | None = None,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    """Schlägt die Noten eines Dufts nach, ohne etwas zu speichern. Die App zeigt den Vorschlag
+    neben den bisherigen Noten; übernommen wird er erst mit einem normalen PATCH.
+    ``year`` wählt eine bestimmte Version, wenn es den Duft mehrfach gibt."""
+    frag = _get_owned(db, models.Fragrance, fragrance_id, user.id)
+    year = openai_service._int_or_none((payload or {}).get("year"))
+    try:
+        found = lookup_fragrance(frag.brand, frag.name, frag.concentration, year, frag.line)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Nachschlagen fehlgeschlagen: {exc}")
+    # Die Suche liefert nicht jedes Mal alle Versionen: bekannte und neu gefundene zusammenführen.
+    merged = {v["year"]: v for v in _clean_versions(frag.versions)}
+    merged.update({v["year"]: v for v in _clean_versions(found.get("versions"))})
+    found["versions"] = sorted(merged.values(), key=lambda v: v["year"]) if len(merged) > 1 else []
+    found.pop("dropped_notes", None)
+    found.pop("cost", None)
+    return found
 
 
 @router.post("/api/fragrances/{fragrance_id}/generate-image", response_model=FragranceOut)

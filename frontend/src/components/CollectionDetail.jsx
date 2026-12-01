@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowLeft, Check, Heart, Loader2, MoreHorizontal, Pencil
 import { api } from "../api";
 import { AccessoryFields, FillLevelSlider, FragranceFields, WatchFields } from "./CollectionForm";
 import { Gallery, Menu, fadeUp } from "./ItemDetail";
+import FragranceNotes from "./FragranceNotes";
 
 // Die Produktseiten für Uhren, Düfte und Accessoires – im selben Aufbau wie die Kleidung:
 // großes Bild, Name in der Serifenschrift, die Daten auf einer ruhigen Karte, seltene
@@ -348,41 +349,6 @@ export function WatchDetail({ watch, meta, onClose, onDeleted, onUpdated }) {
 //  Duft
 // ══════════════════════════════════════════════════════════════
 
-/** Die Duftpyramide wirklich als Pyramide: Kopf oben schmal, Basis unten breit. */
-function Pyramid({ fragrance }) {
-  const levels = [
-    { label: "Kopf", hint: "die ersten Minuten", notes: fragrance.top_notes, width: "66%", bg: "#f4f0e8" },
-    { label: "Herz", hint: "der Kern des Dufts", notes: fragrance.heart_notes, width: "83%", bg: "#ebe4d8" },
-    { label: "Basis", hint: "was am Ende bleibt", notes: fragrance.base_notes, width: "100%", bg: "#ddd3c3" },
-  ].filter((l) => l.notes?.length);
-
-  if (!levels.length) {
-    return <p className="text-[14px] leading-relaxed text-muted">Noch keine Duftnoten hinterlegt. Über „Neu analysieren“ versucht Vesti, den Duft am Etikett zu erkennen.</p>;
-  }
-
-  return (
-    <section>
-      <p className="label-caps mb-3 text-center text-muted">Duftpyramide</p>
-      <div className="flex flex-col items-center gap-1.5">
-        {levels.map((level, i) => (
-          <motion.div
-            key={level.label}
-            initial={{ opacity: 0, y: 8 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: i * 0.12, duration: 0.45 }}
-            className={`px-4 py-3.5 text-center ${i === 0 ? "rounded-t-[28px] rounded-b-[10px]" : i === levels.length - 1 ? "rounded-b-[20px] rounded-t-[10px]" : "rounded-[10px]"}`}
-            style={{ width: level.width, background: level.bg }}
-          >
-            <p className="label-caps text-ink-700">{level.label} <span className="normal-case tracking-normal text-muted">· {level.hint}</span></p>
-            <p className="mt-1 font-display text-[18px] leading-snug text-ink-900">{level.notes.join(" · ")}</p>
-          </motion.div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export function FragranceDetail({ fragrance, meta, onClose, onDeleted, onUpdated }) {
   const [fill, setFill] = useState(fragrance?.fill_level ?? 100);
   const [fillSaved, setFillSaved] = useState(false);
@@ -428,7 +394,7 @@ export function FragranceDetail({ fragrance, meta, onClose, onDeleted, onUpdated
             </Alert>
           )}
 
-          <Pyramid fragrance={fragrance} />
+          <FragranceNotes fragrance={fragrance} onUpdated={onUpdated} />
 
           {/* Füllstand direkt hier, ohne Bearbeiten-Modus */}
           <div>

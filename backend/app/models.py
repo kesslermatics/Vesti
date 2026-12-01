@@ -319,6 +319,18 @@ class Fragrance(Base):
     sillage: Mapped[str] = mapped_column(String(60), default="")
     longevity: Mapped[str] = mapped_column(String(60), default="")
 
+    # Nachgeschlagen statt geschätzt: woher die Noten stammen, plus Eckdaten der Quelle
+    notes_layout: Mapped[str] = mapped_column(String(12), default="pyramid")  # "pyramid" | "linear"
+    notes_source: Mapped[str] = mapped_column(String(60), default="")         # "parfumo.de", "eigene Angabe", "" = KI-Schätzung
+    notes_source_url: Mapped[str] = mapped_column(String(400), default="")
+    notes_verified: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # Quelle "geprüft"
+    notes_checked_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+    accords: Mapped[list] = mapped_column(JSON, default=list, nullable=False)      # Duftrichtung
+    rating: Mapped[float] = mapped_column(Float, nullable=True)                    # Community, von 10
+    rating_count: Mapped[int] = mapped_column(Integer, nullable=True)
+    production: Mapped[str] = mapped_column(String(30), default="")                # "noch erhältlich" | "eingestellt"
+    versions: Mapped[list] = mapped_column(JSON, default=list, nullable=False)     # [{label, year, url}]
+
     # --- Einsatz ---
     occasions: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     seasons: Mapped[list] = mapped_column(JSON, default=list, nullable=False)

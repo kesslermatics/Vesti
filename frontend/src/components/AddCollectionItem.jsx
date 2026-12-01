@@ -52,7 +52,7 @@ const KINDS = {
     intro: "Einen Duft kann man nicht fotografieren – Vesti liest das Etikett. Fotografiere den Flakon so, dass Name und Konzentration gut lesbar sind.",
     hintPlaceholder: "z. B. Dior Sauvage Elixir, 60 ml",
     slotsKey: "fragrances",
-    analysisRows: ["Etikett und Verpackung lesen", "Duftpyramide und Charakter ergänzen", "Den Flakon ins Studio stellen"],
+    analysisRows: ["Etikett und Verpackung lesen", "Duftpyramide auf Parfumo nachschlagen", "Den Flakon ins Studio stellen"],
     fields: FragranceFields,
     loadBrands: () => api.getFragranceBrands(),
     analyze: (payload) => api.analyzeFragrance(payload),
@@ -198,7 +198,15 @@ export default function AddCollectionItem({ open, kind, onClose, meta, onCreated
       {step === "confirm" && data && (
         <ConfirmStep>
           <StudioPreview aiImage={aiImage} original={images[0]?.url} photos={images} regenerating={regenerating} onRegenerate={regenerateShot} />
-          <RecognitionNote identified={identified} text={identified ? config.identifiedHint : config.unidentifiedHint} confidence={confidence} />
+          <RecognitionNote
+            identified={identified}
+            text={kind === "fragrance" && identified
+              ? (data.notes_source
+                ? `Duft erkannt – die Noten stammen von ${data.notes_source}${data.notes_verified ? " (geprüfter Eintrag)" : ""}.${data.versions?.length > 1 ? ` Es gibt ${data.versions.length} Versionen; die passende wählst du später auf der Duft-Seite.` : ""}`
+                : "Duft erkannt, aber auf Parfumo und Fragrantica nicht gefunden. Die Noten sind von der KI geschätzt – prüf sie bitte.")
+              : identified ? config.identifiedHint : config.unidentifiedHint}
+            confidence={confidence}
+          />
           <Fields data={data} update={update} meta={meta} brands={brands} />
         </ConfirmStep>
       )}

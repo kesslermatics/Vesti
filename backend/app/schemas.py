@@ -311,6 +311,17 @@ class FragranceMetadata(BaseModel):
     sillage: str = ""
     longevity: str = ""
 
+    notes_layout: str = "pyramid"
+    notes_source: str = ""
+    notes_source_url: str = ""
+    notes_verified: bool = False
+    notes_checked_at: datetime | None = None
+    accords: list[str] = []
+    rating: float | None = None
+    rating_count: int | None = None
+    production: str = ""
+    versions: list[dict] = []
+
     occasions: list[str] = []
     seasons: list[str] = []
     time_of_day: str = ""

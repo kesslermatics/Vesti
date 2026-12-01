@@ -625,6 +625,16 @@ export const api = {
     );
   },
 
+  async lookupFragranceNotes(id, year = null) {
+    return handle(
+      await fetch(`${BASE}/api/fragrances/${id}/lookup-notes`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(year ? { year } : {}),
+      })
+    );
+  },
+
   async reanalyzeFragrance(id, regenerateImage = true) {
     return handle(
       await fetch(`${BASE}/api/fragrances/${id}/reanalyze`, {
