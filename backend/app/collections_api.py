@@ -95,7 +95,7 @@ FRAGRANCE_FIELDS: dict[str, str] = {
     # Herkunft der Noten (aus "Nachschlagen" übernommen)
     "notes_layout": "str", "notes_source": "str", "notes_source_url": "str",
     "notes_verified": "int", "accords": "list", "rating": "float", "rating_count": "int",
-    "production": "str", "versions": "versions",
+    "production": "str", "versions": "versions", "community": "dict",
 }
 
 
@@ -134,6 +134,8 @@ def _apply_updates(target: Any, payload: dict, fields: dict[str, str]) -> None:
             setattr(target, field, _parse_date(raw))
         elif kind == "versions":
             setattr(target, field, _clean_versions(raw))
+        elif kind == "dict":
+            setattr(target, field, raw if isinstance(raw, dict) else {})
 
 
 def _clean_versions(raw: Any) -> list[dict[str, Any]]:
@@ -149,7 +151,9 @@ def _clean_versions(raw: Any) -> list[dict[str, Any]]:
 
 
 # Was aus dem Nachschlagen in einen Duft übernommen wird
-LOOKUP_FIELDS = ("top_notes", "heart_notes", "base_notes", "notes_layout", "accords", "rating", "rating_count", "production")
+LOOKUP_FIELDS = ("top_notes", "heart_notes", "base_notes", "notes_layout", "accords", "rating", "rating_count", "production", "community")
+# Nur überschreiben, wenn die Quelle dazu etwas sagt – sonst bleibt die bisherige Angabe stehen
+LOOKUP_OPTIONAL = ("longevity", "sillage", "seasons", "occasions", "time_of_day")
 
 
 def _apply_lookup(target: dict[str, Any], found: dict[str, Any]) -> None:
@@ -162,6 +166,9 @@ def _apply_lookup(target: dict[str, Any], found: dict[str, Any]) -> None:
     target["notes_verified"] = bool(found.get("source_verified"))
     if found.get("versions"):
         target["versions"] = _clean_versions(found["versions"])
+    for key in LOOKUP_OPTIONAL:
+        if found.get(key):
+            target[key] = found[key]
     if found.get("perfumer"):
         target["perfumer"] = found["perfumer"]
     if found.get("year"):

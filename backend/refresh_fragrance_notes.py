@@ -27,6 +27,7 @@ from app.fragrance_lookup import lookup_fragrance
 BACKUP_FIELDS = (
     "top_notes", "heart_notes", "base_notes", "perfumer", "year", "notes_layout", "notes_source",
     "notes_source_url", "notes_verified", "accords", "rating", "rating_count", "production", "versions",
+    "community", "longevity", "sillage", "seasons", "occasions", "time_of_day",
 )
 
 backup_table = Table(

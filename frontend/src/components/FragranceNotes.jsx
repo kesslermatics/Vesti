@@ -194,11 +194,13 @@ function Proposal({ fragrance, result, busy, saving, onVersion, onApply, onDismi
       </div>
       <p className="mt-3 text-[12px] text-muted"><span className="font-semibold text-ink-900">Fett</span> = neu, <span className="line-through">durchgestrichen</span> = fällt weg.</p>
 
-      {(result.accords?.length > 0 || result.perfumer) && (
+      {(result.accords?.length > 0 || result.perfumer || result.longevity || result.seasons?.length > 0) && (
         <p className="mt-3 border-t border-hairline pt-3 text-[13.5px] leading-relaxed text-ink-800">
           {result.accords?.length > 0 && <>Duftrichtung: {result.accords.join(" · ")}</>}
           {result.perfumer && <><br />Parfümeur: {result.perfumer}</>}
           {result.rating && <><br />Bewertung: {num(result.rating)} von 10{result.rating_count ? ` (${num(result.rating_count, 0)})` : ""}</>}
+          {(result.longevity || result.sillage) && <><br />Haltbarkeit: {String(result.longevity || "–").replace(/\s*\(.*\)$/, "")} · Sillage: {result.sillage || "–"}</>}
+          {result.seasons?.length > 0 && <><br />Jahreszeiten laut Rezensionen: {result.seasons.join(", ")}</>}
         </p>
       )}
 
@@ -241,7 +243,12 @@ export default function FragranceNotes({ fragrance, onUpdated }) {
         notes_layout: result.notes_layout, accords: result.accords, rating: result.rating, rating_count: result.rating_count,
         production: result.production, notes_source: result.source, notes_source_url: result.source_url,
         notes_verified: result.source_verified ? 1 : 0, versions: result.versions?.length ? result.versions : fragrance.versions || [],
+        community: result.community || {},
       };
+      for (const key of ["longevity", "sillage", "seasons", "occasions", "time_of_day"]) {
+        const v = result[key];
+        if (Array.isArray(v) ? v.length : v) patch[key] = v;
+      }
       if (result.perfumer) patch.perfumer = result.perfumer;
       if (result.year) patch.year = result.year;
       onUpdated(await api.updateFragrance(fragrance.id, patch));

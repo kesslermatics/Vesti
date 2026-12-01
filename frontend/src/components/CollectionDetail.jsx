@@ -5,6 +5,7 @@ import { api } from "../api";
 import { AccessoryFields, FillLevelSlider, FragranceFields, WatchFields } from "./CollectionForm";
 import { Gallery, Menu, fadeUp } from "./ItemDetail";
 import FragranceNotes from "./FragranceNotes";
+import { SkinFeel, WhenToWear } from "./FragranceWear";
 
 // Die Produktseiten für Uhren, Düfte und Accessoires – im selben Aufbau wie die Kleidung:
 // großes Bild, Name in der Serifenschrift, die Daten auf einer ruhigen Karte, seltene
@@ -396,6 +397,10 @@ export function FragranceDetail({ fragrance, meta, onClose, onDeleted, onUpdated
 
           <FragranceNotes fragrance={fragrance} onUpdated={onUpdated} />
 
+          <SkinFeel fragrance={fragrance} />
+
+          <WhenToWear fragrance={fragrance} />
+
           {/* Füllstand direkt hier, ohne Bearbeiten-Modus */}
           <div>
             <FillLevelSlider value={fill} onChange={setFill} onCommit={commitFill} bottleSize={fragrance.bottle_size} />
@@ -404,8 +409,6 @@ export function FragranceDetail({ fragrance, meta, onClose, onDeleted, onUpdated
 
           <SpecSheet
             groups={[
-              { title: "Wann tragen", rows: [["Jahreszeiten", list(fragrance.seasons)], ["Tageszeit", cap(fragrance.time_of_day)], ["Passt zu", list(fragrance.occasions)]] },
-              { title: "Auf der Haut", rows: [["Sillage", cap(fragrance.sillage)], ["Haltbarkeit", cap(fragrance.longevity)]] },
               {
                 title: "Der Duft",
                 rows: [["Familie", [fragrance.family, fragrance.secondary_family].filter(Boolean).join(", ")], ["Konzentration", fragrance.concentration], ["Linie", fragrance.line], ["Für", fragrance.audience], ["Erschienen", fragrance.year], ["Parfumeur", fragrance.perfumer]],

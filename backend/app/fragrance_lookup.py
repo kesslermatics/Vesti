@@ -20,6 +20,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from .config import get_settings
+from .fragrances import FRAGRANCE_LONGEVITIES, FRAGRANCE_OCCASIONS, FRAGRANCE_SEASONS, FRAGRANCE_SILLAGES, FRAGRANCE_TIMES
 
 SOURCE_DOMAINS = ["parfumo.de", "fragrantica.de", "fragrantica.com"]
 MIN_VERIFIED_SHARE = 0.75
@@ -91,6 +92,39 @@ def _int(value: Any) -> int | None:
     return int(digits) if digits else None
 
 
+COMMUNITY_KEYS = {"longevity": "haltbarkeit", "sillage": "sillage", "bottle": "flakon", "value": "preis leistung"}
+
+
+def longevity_level(score: float) -> str:
+    """Parfumo-Haltbarkeit (0–10) auf Vestis Stufen."""
+    if score >= 8:
+        return FRAGRANCE_LONGEVITIES[3]
+    if score >= 7:
+        return FRAGRANCE_LONGEVITIES[2]
+    if score >= 5:
+        return FRAGRANCE_LONGEVITIES[1]
+    return FRAGRANCE_LONGEVITIES[0]
+
+
+def sillage_level(score: float) -> str:
+    """Parfumo-Sillage (0–10) auf Vestis Stufen."""
+    if score >= 8.5:
+        return FRAGRANCE_SILLAGES[4]
+    if score >= 7.5:
+        return FRAGRANCE_SILLAGES[3]
+    if score >= 6:
+        return FRAGRANCE_SILLAGES[2]
+    if score >= 4:
+        return FRAGRANCE_SILLAGES[1]
+    return FRAGRANCE_SILLAGES[0]
+
+
+def _score_on_page(label: str, score: float, text: str) -> bool:
+    """Steht "Haltbarkeit 8.4" (bzw. 8,4) so auf der Seite?"""
+    shown = f"{score:.1f}".rstrip("0").rstrip(".")
+    return f"{label} {_norm(shown)}" in text
+
+
 VERIFIED_MARKERS = ("quellenbasiert & gepruft", "source backed & verified", "quellenbasiert gepruft", "source backed verified")
 
 
@@ -122,6 +156,16 @@ Nutze NUR die Suchergebnisse, nicht dein Vorwissen.
   sie auf der gewählten Seite stehen – nicht übersetzen, nichts ergänzen, nichts weglassen.
 - Nennt die Seite die Noten ohne Kopf/Herz/Basis, trage sie in "notes_without_pyramid" ein.
 - Steht keine passende Seite in den Ergebnissen, setze "found" auf false.
+- "community": NUR die Werte aus dem Bewertungsblock der gewählten Parfumo-Seite
+  (Haltbarkeit, Sillage, Flakon, Preis-Leistung, jeweils Wert von 10 und Anzahl Bewertungen).
+  Bei Fragrantica oder ohne diesen Block: alles null.
+- "wear": Wann man den Duft trägt – NUR aus Rezensionen und Beschreibungen GENAU DIESES Dufts
+  in den Suchergebnissen, und nur was mindestens zwei Stimmen klar sagen. Nichts aus Vorwissen.
+  seasons aus: {", ".join(FRAGRANCE_SEASONS)}
+  time_of_day einer aus: {", ".join(FRAGRANCE_TIMES)} (oder leer)
+  occasions aus: {", ".join(FRAGRANCE_OCCASIONS)}
+  summary: ein Satz auf Deutsch (höchstens 140 Zeichen), was die Rezensionen dazu sagen.
+  reviews_used: wie viele Rezensionen du dafür gelesen hast. Ohne Rezensionen: alles leer, 0.
 
 Antworte NUR mit JSON:
 {{
@@ -136,6 +180,16 @@ Antworte NUR mit JSON:
   "accords": ["Duftrichtung / Hauptakkorde wie auf der Seite"],
   "rating": null, "rating_scale": 10, "rating_count": null,
   "production": "noch erhältlich | eingestellt | unbekannt",
+  "community": {{
+    "longevity": {{"score": null, "votes": null}},
+    "sillage": {{"score": null, "votes": null}},
+    "bottle": {{"score": null, "votes": null}},
+    "value": {{"score": null, "votes": null}}
+  }},
+  "wear": {{
+    "seasons": [], "time_of_day": "", "occasions": [],
+    "summary": "", "reviews_used": 0
+  }},
   "versions": [{{"label": "z. B. Dior Homme Sport (2008) Eau de Toilette", "year": 2008, "url": "..."}}]
 }}"""
 
@@ -145,7 +199,7 @@ Antworte NUR mit JSON:
         # Suchzeile, die Anweisungen stehen in der System-Nachricht.
         messages=[
             {"role": "system", "content": prompt},
-            {"role": "user", "content": f"{wanted} {year or ''} Duftpyramide Duftnoten".replace("  ", " ")},
+            {"role": "user", "content": f"{wanted} {year or ''} Duftnoten Haltbarkeit Sillage Rezensionen".replace("  ", " ")},
         ],
         extra_body={"plugins": [{"id": "web", "engine": "exa", "max_results": 6, "include_domains": SOURCE_DOMAINS}]},
     )
@@ -228,6 +282,34 @@ Antworte NUR mit JSON: {{"top_notes": [], "heart_notes": [], "base_notes": [], "
         rating = None
 
     accords, _ = verified(_str_list(data.get("accords")))
+
+    # Community-Werte: nur übernehmen, was wörtlich auf der Quellseite steht.
+    community: dict[str, Any] = {}
+    raw_comm = data.get("community") if isinstance(data.get("community"), dict) else {}
+    for key, label in COMMUNITY_KEYS.items():
+        entry = raw_comm.get(key) if isinstance(raw_comm.get(key), dict) else {}
+        score = _float(entry.get("score"))
+        if score is not None and 0 < score <= 10 and _score_on_page(label, score, page_text):
+            community[key] = {"score": score, "votes": _int(entry.get("votes"))}
+
+    # "Wann tragen" aus Rezensionen: nur Werte aus Vestis Listen, nur mit Rezensionen als Grundlage.
+    raw_wear = data.get("wear") if isinstance(data.get("wear"), dict) else {}
+    source_path = _url_key(source["url"])
+    reviews = [p for p in pages if "rezension" in p["url"].lower() and source_path.split("/rezension")[0] in _url_key(p["url"])]
+    wear: dict[str, Any] = {}
+    if reviews or (_int(raw_wear.get("reviews_used")) or 0) >= 2:
+        seasons = [x for x in _str_list(raw_wear.get("seasons")) if x in FRAGRANCE_SEASONS]
+        occasions = [x for x in _str_list(raw_wear.get("occasions")) if x in FRAGRANCE_OCCASIONS]
+        time_of_day = str(raw_wear.get("time_of_day") or "").strip()
+        wear = {
+            "seasons": seasons,
+            "occasions": occasions[:5],
+            "time_of_day": time_of_day if time_of_day in FRAGRANCE_TIMES else "",
+            "summary": str(raw_wear.get("summary") or "").strip()[:180],
+            "reviews_used": max(len(reviews), _int(raw_wear.get("reviews_used")) or 0),
+        }
+        if not (wear["seasons"] or wear["occasions"] or wear["time_of_day"] or wear["summary"]):
+            wear = {}
     production = str(data.get("production") or "").strip().lower()
     found_year = _int(data.get("year")) or _version_year(source["title"])
 
@@ -248,6 +330,13 @@ Antworte NUR mit JSON: {{"top_notes": [], "heart_notes": [], "base_notes": [], "
         "rating": rating,
         "rating_count": _int(data.get("rating_count")),
         "production": production if production in {"noch erhältlich", "eingestellt"} else "",
+        "community": {**community, **({"wear": wear} if wear else {})},
+        # Abgeleitet für Vestis Felder (nur wenn die Quelle etwas hergibt)
+        "longevity": longevity_level(community["longevity"]["score"]) if "longevity" in community else "",
+        "sillage": sillage_level(community["sillage"]["score"]) if "sillage" in community else "",
+        "seasons": wear.get("seasons", []),
+        "occasions": wear.get("occasions", []),
+        "time_of_day": wear.get("time_of_day", ""),
         # Mehrere Versionen und keine passt sicher zum Jahr des Nutzers: nachfragen.
         "versions": version_list if len(version_list) > 1 else [],
         "dropped_notes": [n for _, d in checked.values() for n in d],

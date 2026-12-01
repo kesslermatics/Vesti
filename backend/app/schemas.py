@@ -321,6 +321,7 @@ class FragranceMetadata(BaseModel):
     rating_count: int | None = None
     production: str = ""
     versions: list[dict] = []
+    community: dict = {}
 
     occasions: list[str] = []
     seasons: list[str] = []

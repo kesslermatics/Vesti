@@ -330,6 +330,8 @@ class Fragrance(Base):
     rating_count: Mapped[int] = mapped_column(Integer, nullable=True)
     production: Mapped[str] = mapped_column(String(30), default="")                # "noch erhältlich" | "eingestellt"
     versions: Mapped[list] = mapped_column(JSON, default=list, nullable=False)     # [{label, year, url}]
+    # Community-Werte der Quelle: {longevity|sillage|bottle|value: {score, votes}, wear: {summary, ...}}
+    community: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
 
     # --- Einsatz ---
     occasions: Mapped[list] = mapped_column(JSON, default=list, nullable=False)

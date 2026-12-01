@@ -79,6 +79,7 @@ EXPECTED_COLUMNS: dict[str, list[tuple[str, str, str, str | None, bool]]] = {
         ("rating_count",      "INTEGER",      "INTEGER",      None,          True),
         ("production",        "VARCHAR(30)",  "VARCHAR(30)",  "''",          False),
         ("versions",          "JSONB",        "JSON",         "'[]'",        False),
+        ("community",         "JSONB",        "JSON",         "'{}'",        False),
     ],
     "accessory_images": [
         ("thumbnail_data", "BYTEA", "BLOB", None, True),
