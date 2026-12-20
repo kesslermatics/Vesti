@@ -31,10 +31,21 @@ def raise_image_error(exc: Exception) -> None:
     raise HTTPException(status_code=502, detail=f"Bildgenerierung fehlgeschlagen: {exc}")
 
 
+def sniff_mime(data: bytes, fallback: str) -> str:
+    """Bildtyp aus den ersten Bytes. Vorschaubilder sind JPEG, freigestellte WebP mit Transparenz."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    return fallback
+
+
 def img_response(data: bytes, mime: str) -> Response:
     # Fingerabdruck des Bildes; unveraendert beantwortet die Middleware in main.py mit 304.
     etag = '"' + hashlib.md5(data).hexdigest()[:24] + '"'
-    return Response(content=data, media_type=mime, headers={"Cache-Control": IMAGE_CACHE, "ETag": etag})
+    return Response(content=data, media_type=sniff_mime(data, mime), headers={"Cache-Control": IMAGE_CACHE, "ETag": etag})
 
 
 def api_base(request: Request) -> str:

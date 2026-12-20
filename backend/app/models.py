@@ -15,11 +15,18 @@ def _now() -> datetime:
 
 
 def _create_thumbnail(image_data: bytes, max_size: int = 400) -> bytes:
-    """Erstellt ein verkleinertes JPEG-Thumbnail aus den Bilddaten."""
+    """Erstellt ein verkleinertes Thumbnail: JPEG, bei freigestellten Bildern WebP mit Transparenz."""
     try:
         img = Image.open(BytesIO(image_data))
         # Handyfotos tragen ihre Drehung nur im EXIF; beim Neuspeichern ginge sie verloren
         img = ImageOps.exif_transpose(img)
+        # Freigestellt (echte Transparenz): Transparenz behalten statt auf Weiß zu legen
+        if img.mode in ("RGBA", "LA") and img.getchannel("A").getextrema()[0] < 255:
+            img = img.convert("RGBA")
+            img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+            buf = BytesIO()
+            img.save(buf, format="WEBP", quality=82, alpha_quality=90, method=6)
+            return buf.getvalue()
         # RGB konvertieren (falls RGBA/PNG)
         if img.mode in ("RGBA", "LA", "P"):
             bg = Image.new("RGB", img.size, (255, 255, 255))

@@ -34,6 +34,22 @@ const CARE = [
 export const detailLabel = (key) => DETAIL_LABELS[key] || key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
+// Erst das Vorschaubild, das große Bild legt sich darüber. Ist es geladen, verschwindet das
+// Vorschaubild: Bei freigestellten Bildern schimmerte es sonst unscharf am Rand durch.
+function Slide({ slide, alt, lazy }) {
+  const fullRef = useRef(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (fullRef.current?.complete && fullRef.current.naturalWidth) setLoaded(true);
+  }, []);
+  return (
+    <div className="relative aspect-square w-full flex-shrink-0 snap-center">
+      {!loaded && <img src={slide.thumb} alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} />}
+      <img ref={fullRef} src={slide.full} alt={alt} loading={lazy ? "lazy" : "eager"} onLoad={() => setLoaded(true)} className="absolute inset-0 h-full w-full object-contain" draggable={false} />
+    </div>
+  );
+}
+
 // ── Galerie: Studiobild zuerst, dann die eigenen Fotos; wischbar, nichts abgeschnitten ──
 export function Gallery({ item }) {
   const own = item.image_urls?.length ? item.image_urls : [item.image_url];
@@ -59,11 +75,7 @@ export function Gallery({ item }) {
         className="rail flex snap-x snap-mandatory overflow-x-auto rounded-[26px] bg-[#efede8]"
       >
         {slides.map((slide, i) => (
-          <div key={slide.full} className="relative aspect-square w-full flex-shrink-0 snap-center">
-            {/* Erst das Vorschaubild, das große Bild legt sich darüber, sobald es geladen ist. */}
-            <img src={slide.thumb} alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} />
-            <img src={slide.full} alt={i === 0 ? item.name : ""} loading={i ? "lazy" : "eager"} className="absolute inset-0 h-full w-full object-contain" draggable={false} />
-          </div>
+          <Slide key={slide.full} slide={slide} alt={i === 0 ? item.name : ""} lazy={i > 0} />
         ))}
       </div>
       <div className="mt-3 flex items-center justify-between">

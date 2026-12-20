@@ -10,6 +10,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# Modell zum Freistellen der Studiobilder (~170 MB) schon beim Build laden, nicht beim ersten Bild
+ENV U2NET_HOME=/opt/u2net
+RUN python -c "from rembg import new_session; new_session('isnet-general-use')"
+
 COPY . .
 
 EXPOSE 8000

@@ -198,6 +198,17 @@ def _call_with_retry(model: str, contents: list[Any]) -> _TextResponse:
     raise last_exc  # type: ignore[misc]
 
 
+def _studio_shot(raw_images, prompt: str) -> tuple[bytes, str] | None:
+    """Studiobild erzeugen und freistellen (einheitlicher, transparenter Grund statt wechselnder Weißtöne)."""
+    from app.cutout import CUT_MIME, studio_cutout
+
+    result = _generate_image_http(raw_images, prompt)
+    if not result:
+        return result
+    cut = studio_cutout(result[0])
+    return (cut, CUT_MIME) if cut else result
+
+
 def _image_parts(
     images: list[tuple[bytes, str]] | bytes,
     filename: str = "upload.jpg",
@@ -511,7 +522,7 @@ def generate_product_shot(
         "Gib nur das fertige Bild zurück."
     )
 
-    return _generate_image_http(raw_images, prompt)
+    return _studio_shot(raw_images, prompt)
 
 
 def generate_outfit_tryon(
@@ -1571,7 +1582,7 @@ def generate_watch_shot(
         "Gib nur das fertige Bild zurück."
     )
 
-    return _generate_image_http(raw_images, prompt)
+    return _studio_shot(raw_images, prompt)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1726,7 +1737,7 @@ def generate_fragrance_shot(
         "Gib nur das fertige Bild zurück."
     )
 
-    return _generate_image_http(raw_images, prompt)
+    return _studio_shot(raw_images, prompt)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -2197,7 +2208,7 @@ def generate_accessory_shot(
         "Gib nur das fertige Bild zurück."
     )
 
-    return _generate_image_http(raw_images, prompt)
+    return _studio_shot(raw_images, prompt)
 
 
 def _accessories_block(accessories: list[dict[str, Any]], with_ids: bool = True) -> str:

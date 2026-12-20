@@ -102,6 +102,14 @@ migrate_legacy_accessories(engine)
 
 app = FastAPI(title="Vesti API", version="3.0.0")
 
+
+@app.on_event("startup")
+def _cutout_backfill() -> None:
+    # Ältere Studiobilder im Hintergrund freistellen (siehe cutout.py); die App ist sofort bereit.
+    from .cutout import start_backfill
+
+    start_backfill()
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
