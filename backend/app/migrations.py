@@ -32,6 +32,7 @@ EXPECTED_COLUMNS: dict[str, list[tuple[str, str, str, str | None, bool]]] = {
     # Wunschliste: Farbe kam nach der ersten Version dazu
     "wishlist_items": [
         ("color", "VARCHAR(80)", "VARCHAR(80)", "''", False),
+        ("category", "VARCHAR(80)", "VARCHAR(80)", "''", False),
     ],
     "users": [
         ("measurements",   "JSONB",      "JSON",       "'{}'", False),

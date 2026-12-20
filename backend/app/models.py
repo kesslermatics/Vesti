@@ -563,6 +563,8 @@ class WishlistItem(Base):
     brand: Mapped[str] = mapped_column(String(120), default="")
     # Farbe der gewählten Variante (aus Seite und Bild), z. B. "Schwarz"
     color: Mapped[str] = mapped_column(String(80), default="")
+    # Kategorie wie in der Sammlung: Kleidung → Kategorie, Accessoire → Typ, Uhr → Stil, Duft → Familie
+    category: Mapped[str] = mapped_column(String(80), default="")
     url: Mapped[str] = mapped_column(String(1000), default="")
     shop: Mapped[str] = mapped_column(String(120), default="")
     price: Mapped[float | None] = mapped_column(Float, nullable=True)

@@ -706,6 +706,7 @@ export default function App() {
             >
               <Shopping
                 items={items}
+                meta={meta}
                 watches={watches}
                 fragrances={fragrances}
                 accessories={accessories}

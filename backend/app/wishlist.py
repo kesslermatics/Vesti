@@ -47,6 +47,33 @@ router = APIRouter()
 KINDS = ("clothing", "watch", "accessory", "fragrance")
 KIND_LABEL = {"clothing": "Kleidungsstück", "watch": "Uhr", "accessory": "Accessoire", "fragrance": "Duft"}
 
+
+def category_lists() -> dict[str, list[str]]:
+    """Erlaubte Kategorien je Sammlung, dieselben wie in der Sammlung."""
+    from .accessories import ACCESSORY_TYPES
+    from .categories import CATEGORIES
+    from .fragrances import FRAGRANCE_FAMILIES
+    from .watches import WATCH_STYLES
+
+    return {"clothing": CATEGORIES, "accessory": ACCESSORY_TYPES, "watch": WATCH_STYLES, "fragrance": FRAGRANCE_FAMILIES}
+
+
+def clean_category(kind: str, value: str) -> str:
+    """Kategorie auf das Vokabular der Sammlung bringen; Unbekanntes wird leer."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if kind == "clothing":
+        from .categories import CATEGORIES, normalize_category
+
+        cat = normalize_category(value)
+        if cat in CATEGORIES:
+            return cat
+        return next((c for c in CATEGORIES if c.lower() == value.lower()), "")
+    allowed = category_lists().get(kind, [])
+    exact = next((a for a in allowed if a.lower() == value.lower()), None)
+    return exact or next((a for a in allowed if value.lower() in a.lower() or a.lower() in value.lower()), "")
+
 MAX_PAGE_BYTES = 3 * 1024 * 1024
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -429,6 +456,7 @@ def tidy_with_llm(facts: dict[str, Any], kind_hint: str, image: bytes | None = N
     elif image:
         image_rules = """
 - "color": die Farbe des Produkts, wie sie auf dem Bild zu sehen ist."""
+    lists = category_lists()
     prompt = f"""Du bekommst Angaben zu einem Produkt, das jemand auf seine Wunschliste setzen will.
 Bestimme daraus:
 - "name": ein kurzer, sauberer Produktname auf Deutsch oder wie im Shop, OHNE Marke, OHNE Shopnamen,
@@ -442,6 +470,11 @@ Bestimme daraus:
 - "kind": genau eins von "clothing" (Kleidung, Schuhe, Gürtel), "watch" (Armbanduhr),
   "accessory" (Schmuck, Taschen, Brillen, Mützen, Schals, Krawatten), "fragrance" (Parfum, Duft).
   Wenn es unklar ist, nimm "{kind_hint}".
+- "category": genau ein Eintrag aus der Liste zu "kind":
+  clothing: {", ".join(lists["clothing"])}
+  accessory: {", ".join(lists["accessory"])}
+  watch (Stil): {", ".join(lists["watch"])}
+  fragrance (Duftfamilie): {", ".join(lists["fragrance"])}
 - "is_product": false, wenn das offensichtlich kein einzelnes Produkt ist (Startseite,
   Kategorieseite, Fehlerseite, Captcha), sonst true.{image_rules}
 
@@ -450,7 +483,7 @@ Wenn nur die Adresse da ist, lies Marke und Produkt aus dem Pfad der Adresse.
 Angaben:
 {json.dumps(facts, ensure_ascii=False, indent=1)}
 
-Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "...", "kind": "...", "is_product": true{', "image": 0' if grid else ''}}}"""
+Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "...", "kind": "...", "category": "...", "is_product": true{', "image": 0' if grid else ''}}}"""
     contents: list[Any] = []
     if image:
         contents.extend(openai_service._image_parts([(image, "image/jpeg")]))
@@ -458,6 +491,7 @@ Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "..
     response = openai_service._call_with_retry(model=get_settings().light_model, contents=contents)
     data = openai_service._extract_json(response.text or "{}")
     kind = str(data.get("kind", "")).strip()
+    kind = kind if kind in KINDS else kind_hint
     try:
         picked = int(data.get("image") or 0)
     except (TypeError, ValueError):
@@ -466,7 +500,8 @@ Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "..
         "name": str(data.get("name", "")).strip()[:200],
         "brand": str(data.get("brand", "")).strip()[:120],
         "color": str(data.get("color", "")).strip()[:80],
-        "kind": kind if kind in KINDS else kind_hint,
+        "kind": kind,
+        "category": clean_category(kind, str(data.get("category", ""))),
         "is_product": "false" if data.get("is_product") is False else "true",
         "image": picked if 0 < picked <= grid else 0,
     }
@@ -527,19 +562,74 @@ def _download_many(urls: list[str]) -> list[tuple[str, bytes]]:
 # ══════════════════════════════════════════════════════════════
 
 
+LARGE = 1200          # so groß fragen wir Bilder an, wenn der Shop die Größe in der Adresse trägt
+GOOD_ENOUGH = 600     # ab hier lohnt kein weiteres Suchen
+TOO_SMALL = 300       # darunter ist ein Bild nur ein Vorschaubild: weitere Bilder der Seite prüfen
+
+# Größenangaben in Bildadressen (Shopify, Cloudinary, Scene7, Salesforce, imgix, eigene CDNs)
+_SIZE_PARAMS_W = {"w", "width", "imwidth", "wid", "sw", "maxwidth", "imagewidth", "size", "resize", "fit-width"}
+_SIZE_PARAMS_DROP = {"h", "height", "hei", "sh", "maxheight", "imageheight", "crop", "fit"}
+
+
+def upsize_url(url: str) -> str:
+    """Dieselbe Bildadresse mit großer statt kleiner Größe. Viele Shops legen in og:image nur ein
+    Vorschaubild ab (z. B. ?sw=140&sh=140, /w_140/, _140x140.jpg) und liefern dieselbe Datei
+    auch groß aus. Ändert nichts, wenn keine Größe zu erkennen ist."""
+    from urllib.parse import urlencode
+
+    parsed = urlparse(url)
+    path = parsed.path
+    # Cloudinary & Co.: /w_140,h_140,c_fill/ → /w_1200/
+    path = re.sub(r"(?<=[/,])w_\d+", f"w_{LARGE}", path)
+    path = re.sub(r",?h_\d+(?=[,/])", "", path)
+    # Shopify: name_140x140.jpg, name_small.jpg, name_140x.jpg → name.jpg (Original)
+    path = re.sub(r"_(\d{2,}x\d*|x\d{2,}|pico|icon|thumb|small|compact|medium|large|grande)(@\dx)?(?=\.(?:jpe?g|png|webp|gif)$)", "", path, flags=re.I)
+    query = []
+    changed_query = False
+    for key, value in parse_qsl(parsed.query, keep_blank_values=True):
+        k = key.lower()
+        if k in _SIZE_PARAMS_W and value.isdigit():
+            query.append((key, str(max(LARGE, int(value)))))
+            changed_query = changed_query or int(value) < LARGE
+        elif k in _SIZE_PARAMS_DROP and (value.isdigit() or k in {"crop", "fit"}):
+            changed_query = True
+        else:
+            query.append((key, value))
+    new_query = urlencode(query) if changed_query else parsed.query
+    return parsed._replace(path=path, query=new_query).geturl()
+
+
+def _load_image(url: str) -> tuple[bytes, int] | None:
+    """Ein Bild laden; gibt (Daten, längste Seite) zurück oder None."""
+    try:
+        # Kein AVIF anfragen: das kann Pillow 11.1 nicht lesen
+        data, _, _ = _fetch(url, MAX_IMAGE_BYTES, accept="image/webp,image/jpeg,image/png,image/*;q=0.5")
+        with Image.open(BytesIO(data)) as img:
+            img.load()
+            if min(img.size) < 120:  # Logo oder Platzhalter, kein Produktbild
+                return None
+            return data, max(img.size)
+    except Exception:  # noqa: BLE001
+        log.info("Bild nicht ladbar: %s", url, exc_info=False)
+        return None
+
+
 def _download_image(urls: list[str]) -> bytes | None:
+    """Das Bild in möglichst großer Fassung. Die erste Adresse ist das gewünschte Bild (z. B. die
+    gewählte Farbe): von ihr wird zuerst eine große Fassung versucht. Ist es danach immer noch nur
+    ein Vorschaubild, werden die weiteren Bilder der Seite geprüft und das größte genommen."""
+    best: tuple[bytes, int] | None = None
     for url in urls:
-        try:
-            # Kein AVIF anfragen: das kann Pillow 11.1 nicht lesen
-            data, ctype, _ = _fetch(url, MAX_IMAGE_BYTES, accept="image/webp,image/jpeg,image/png,image/*;q=0.5")
-            with Image.open(BytesIO(data)) as img:
-                img.load()
-                if min(img.size) < 120:  # Logo oder Platzhalter, kein Produktbild
-                    continue
-            return data
-        except Exception:  # noqa: BLE001
-            log.info("Bild nicht ladbar: %s", url, exc_info=False)
-    return None
+        versions = [u for u in dict.fromkeys([upsize_url(url), url])]
+        for version in versions:
+            got = _load_image(version)
+            if got and (best is None or got[1] > best[1]):
+                best = got
+            if got and got[1] >= GOOD_ENOUGH:
+                break  # groß genug, die kleine Fassung braucht es nicht mehr
+        if best and best[1] >= TOO_SMALL:
+            return best[0]
+    return best[0] if best else None
 
 
 def store_image(raw: bytes) -> tuple[bytes, str, bytes]:
@@ -590,6 +680,7 @@ class WishUpdate(BaseModel):
     name: str | None = None
     brand: str | None = None
     color: str | None = None
+    category: str | None = None
     kind: str | None = None
     price: float | None = None
 
@@ -608,6 +699,7 @@ def _out(request: Request, w: models.WishlistItem) -> dict[str, Any]:
         "name": w.name,
         "brand": w.brand,
         "color": w.color or "",
+        "category": w.category or "",
         "url": w.url,
         "shop": w.shop,
         "price": w.price,
@@ -727,7 +819,7 @@ def create_wish(
         tidy = tidy_with_llm(facts, kind_hint, image=model_image, grid=grid)
     except Exception:  # noqa: BLE001 - ohne Modell: die Rohdaten nehmen
         log.warning("Wunschliste: Aufräumen fehlgeschlagen", exc_info=True)
-        tidy = {"name": "", "brand": "", "color": "", "kind": kind_hint, "is_product": "true", "image": 0}
+        tidy = {"name": "", "brand": "", "color": "", "kind": kind_hint, "category": "", "is_product": "true", "image": 0}
     if grid and tidy.get("image"):
         raw_image = choices[tidy["image"] - 1][1]
 
@@ -750,6 +842,7 @@ def create_wish(
         name=final_name[:200],
         brand=final_brand[:120],
         color=(payload.color.strip() or tidy.get("color") or page.get("variant_color") or "")[:80],
+        category=tidy.get("category", "")[:80],
         url=url[:1000],
         shop=(page.get("site") or (_shop_name(url) if url else ""))[:120],
         price=page.get("price"),
@@ -779,7 +872,7 @@ def check_wish(wish_id: int, request: Request, db: Session = Depends(get_db), us
     """Hält den Wunsch gegen Schrank, Sammlungen und Profil (dieselbe Prüfung wie im Shopping-Feld)."""
     wish = _own(db, user, wish_id)
     lines = [
-        f"Art: {KIND_LABEL.get(wish.kind, 'Produkt')}",
+        f"Art: {KIND_LABEL.get(wish.kind, 'Produkt')}" + (f" ({wish.category})" if wish.category else ""),
         f"Marke: {wish.brand}" if wish.brand else "",
         f"Produkt: {wish.name}",
         f"Farbe: {wish.color}" if wish.color else "",
@@ -817,6 +910,8 @@ def update_wish(wish_id: int, payload: WishUpdate, request: Request, db: Session
         wish.brand = payload.brand.strip()[:120]
     if payload.color is not None:
         wish.color = payload.color.strip()[:80]
+    if payload.category is not None:
+        wish.category = clean_category(payload.kind if payload.kind in KINDS else wish.kind, payload.category)[:80]
     if payload.kind in KINDS:
         wish.kind = payload.kind
     if payload.price is not None:
@@ -856,3 +951,87 @@ def wish_thumbnail(wish_id: int, db: Session = Depends(get_db)):
     if not data:
         raise HTTPException(status_code=404, detail="Bild nicht gefunden.")
     return img_response(data, wish.image_mime or "image/jpeg")
+
+
+def backfill_categories() -> None:
+    """Wünsche ohne Kategorie (vor der Kategorie angelegt) einmal einordnen: ein kurzer Textaufruf
+    des kleinen Modells für alle zusammen. Läuft im Hintergrund nach dem Start."""
+    from .database import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            rows = db.scalars(select(models.WishlistItem).where(models.WishlistItem.category == "")).all()
+            if not rows:
+                return
+            lists = category_lists()
+            listing = "\n".join(f'{w.id}: [{w.kind}] {w.brand} {w.name} {w.color}'.strip() for w in rows)
+            prompt = f"""Ordne jedes Produkt genau einer Kategorie aus der Liste seiner Sammlung zu.
+clothing: {", ".join(lists["clothing"])}
+accessory: {", ".join(lists["accessory"])}
+watch (Stil): {", ".join(lists["watch"])}
+fragrance (Duftfamilie): {", ".join(lists["fragrance"])}
+
+Produkte (id: [Sammlung] Marke Name Farbe):
+{listing}
+
+Antworte AUSSCHLIESSLICH mit JSON: {{"<id>": "<Kategorie>", ...}}"""
+            response = openai_service._call_with_retry(model=get_settings().light_model, contents=[prompt])
+            data = openai_service._extract_json(response.text or "{}")
+            done = 0
+            for w in rows:
+                cat = clean_category(w.kind, str(data.get(str(w.id), "")))
+                if cat:
+                    w.category = cat
+                    done += 1
+            db.commit()
+            log.info("Wunschliste: %d von %d Wünschen eingeordnet", done, len(rows))
+    except Exception:  # noqa: BLE001
+        log.warning("Wunschliste: Einordnen älterer Wünsche fehlgeschlagen", exc_info=True)
+
+
+def refresh_small_images() -> None:
+    """Wünsche, deren Bild nur ein Vorschaubild ist (kleiner als TOO_SMALL), einmal in großer Fassung
+    neu laden. Läuft nach dem Start im Hintergrund; was sich nicht verbessern lässt, bleibt."""
+    from .database import SessionLocal
+
+    fixed = 0
+    try:
+        with SessionLocal() as db:
+            ids = db.scalars(select(models.WishlistItem.id).where(models.WishlistItem.url != "")).all()
+        for wish_id in ids:
+            with SessionLocal() as db:
+                wish = db.get(models.WishlistItem, wish_id)
+                if wish is None:
+                    continue
+                current = 0
+                if wish.image_data:
+                    try:
+                        with Image.open(BytesIO(bytes(wish.image_data))) as img:
+                            current = max(img.size)
+                    except Exception:  # noqa: BLE001
+                        current = 0
+                if current >= TOO_SMALL:
+                    continue
+                try:
+                    body, _, final_url = _fetch(wish.url, MAX_PAGE_BYTES)
+                    page = read_page(body.decode("utf-8", errors="replace"), final_url)
+                    raw = _download_image(page.get("images") or [])
+                except Exception:  # noqa: BLE001
+                    continue
+                if not raw:
+                    continue
+                with Image.open(BytesIO(raw)) as img:
+                    if max(img.size) <= current * 1.2:
+                        continue
+                wish.image_data, wish.image_mime, wish.thumbnail_data = store_image(raw)
+                db.commit()
+                fixed += 1
+        if fixed:
+            log.info("Wunschliste: %d kleine Bilder durch große ersetzt", fixed)
+    except Exception:  # noqa: BLE001
+        log.warning("Wunschliste: Bilder auffrischen fehlgeschlagen", exc_info=True)
+
+
+def startup_maintenance() -> None:
+    backfill_categories()
+    refresh_small_images()

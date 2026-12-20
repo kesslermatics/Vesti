@@ -200,7 +200,7 @@ function FitResult({ result, image, onRestart, onSave, saved, lookup, useAiImage
 //  Seite: ein Feld, Vesti erkennt, was gemeint ist
 // ══════════════════════════════════════════════════════════════
 
-export default function Shopping({ items = [], watches = [], fragrances = [], accessories = [], useAiImages = true, onOpen, onBuy }) {
+export default function Shopping({ items = [], watches = [], fragrances = [], accessories = [], meta, useAiImages = true, onOpen, onBuy }) {
   const lookup = useCollectionLookup({ items, watches, fragrances, accessories });
   const wl = useWishlist();
   const sp = useSavedPieces();
@@ -354,7 +354,7 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
         <p className="label-caps text-muted">Shopping</p>
         <h2 className="mt-1 font-display text-[34px] font-semibold leading-none text-ink-900">Deine Wunschliste</h2>
       </header>
-      <Wishlist wl={wl} kind={wishKind} setKind={setWishKind} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} onBuy={onBuy} />
+      <Wishlist wl={wl} kind={wishKind} setKind={setWishKind} meta={meta} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} onBuy={onBuy} />
       <SavedPieces sp={sp} kind={wishKind} kindLabel={WISH_KINDS.find((k) => k.id === wishKind)?.label} />
       <div className="mt-14 border-t border-hairline pt-8">
         <OutfitScans sp={sp} items={items} accessories={accessories} useAiImages={useAiImages} onOpen={onOpen} />

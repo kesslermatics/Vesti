@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUp, ExternalLink, ImagePlus, Loader2, Pencil, ShoppingBag, Sparkles, X } from "lucide-react";
+import { ArrowRight, ArrowUp, ExternalLink, ImagePlus, Loader2, Pencil, ShoppingBag, Sparkles, X } from "lucide-react";
 import { api, fileToBase64 } from "../api";
 import { useLayer } from "./layers";
 import { confirmDialog } from "./ConfirmDialog";
@@ -142,7 +142,70 @@ function WishImage({ wish, className = "", big = false }) {
   );
 }
 
-function WishCard({ wish, checking, onSelect, index }) {
+// ══════════════════════════════════════════════════════════════
+//  Nach Kategorie gruppieren wie die Sammlung
+// ══════════════════════════════════════════════════════════════
+
+const NO_CATEGORY = "Ohne Kategorie";
+
+/** Gruppen je Sammlung: Kleidung nach Kategoriegruppen, Accessoires nach Typgruppen,
+ *  Uhren nach Stil, Düfte nach Familie; Reihenfolge wie in der Sammlung. */
+function categoryGroups(kind, meta) {
+  if (!meta) return [];
+  if (kind === "clothing") return meta.category_groups || [];
+  if (kind === "accessory") return meta.accessories?.type_groups || [];
+  if (kind === "watch") return (meta.watches?.styles || []).map((s) => ({ group: s, items: [s] }));
+  if (kind === "fragrance") return (meta.fragrances?.families || []).map((f) => ({ group: f, items: [f] }));
+  return [];
+}
+
+function groupWishes(wishes, kind, meta) {
+  const groups = categoryGroups(kind, meta);
+  const map = new Map();
+  for (const wish of wishes) {
+    const name = wish.category ? groups.find((g) => g.items.includes(wish.category))?.group || "Sonstiges" : NO_CATEGORY;
+    if (!map.has(name)) map.set(name, []);
+    map.get(name).push(wish);
+  }
+  const ordered = groups.filter((g) => map.has(g.group)).map((g) => ({ group: g.group, items: map.get(g.group) }));
+  for (const [name, items] of map) {
+    if (!ordered.some((g) => g.group === name)) ordered.push({ group: name, items });
+  }
+  // "Sonstiges" und "Ohne Kategorie" ans Ende
+  return ordered.sort((a, b) => (a.group === NO_CATEGORY) - (b.group === NO_CATEGORY) || (a.group === "Sonstiges") - (b.group === "Sonstiges"));
+}
+
+/** Eine Gruppe wie in der Sammlung: Titel mit Anzahl, eine Reihe zum Wischen, „Alle ansehen“ als Raster. */
+function WishGroup({ title, wishes, checking, onSelect }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <h3 className="min-w-0 font-display text-[24px] font-semibold leading-[1.05] text-ink-900">
+          {title}
+          <span className="ml-2 align-top font-sans text-[12px] font-medium tabular-nums text-muted">{wishes.length}</span>
+        </h3>
+        {wishes.length > 2 && (
+          <button onClick={() => setAll((v) => !v)} className="hit flex flex-shrink-0 items-center gap-1 whitespace-nowrap pb-0.5 text-[12.5px] font-medium text-ink-700 hover:text-ink-900">
+            {all ? "Als Reihe" : "Alle ansehen"} <ArrowRight size={14} className={all ? "rotate-180" : ""} />
+          </button>
+        )}
+      </div>
+      {all ? (
+        <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3">
+          {wishes.map((w, i) => <WishCard key={w.id} wish={w} index={i} checking={checking.includes(w.id)} onSelect={onSelect} />)}
+        </div>
+      ) : (
+        <div className="rail -mx-5 flex gap-3.5 overflow-x-auto px-5 pb-1">
+          {wishes.map((w, i) => <WishCard key={w.id} wish={w} index={i} checking={checking.includes(w.id)} onSelect={onSelect} variant="rail" />)}
+          <div className="w-1 flex-shrink-0" aria-hidden="true" />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function WishCard({ wish, checking, onSelect, index, variant = "grid" }) {
   const label = [wish.brand, formatPrice(wish.price, wish.currency)].filter(Boolean).join(" · ");
   return (
     <motion.button
@@ -153,7 +216,7 @@ function WishCard({ wish, checking, onSelect, index }) {
       transition={{ delay: Math.min(index, 8) * 0.04, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
       whileTap={{ scale: 0.97 }}
       onClick={() => onSelect(wish.id)}
-      className="group w-full text-left"
+      className={`group text-left ${variant === "rail" ? "w-[42vw] max-w-[190px] flex-shrink-0" : "w-full"}`}
     >
       <div className="relative">
         <WishImage wish={wish} />
@@ -186,10 +249,10 @@ function PendingCard({ label }) {
 //  Ein Wunsch im Detail
 // ══════════════════════════════════════════════════════════════
 
-function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiImages, onOpen }) {
+function WishDetail({ wish, open, checking, wl, meta, onClose, onBuy, lookup, useAiImages, onOpen }) {
   const layerRef = useLayer(open, onClose);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: "", brand: "", color: "", kind: "" });
+  const [form, setForm] = useState({ name: "", brand: "", color: "", category: "", kind: "" });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const fileRef = useRef(null);
@@ -214,7 +277,7 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
   }
 
   function startEdit() {
-    setForm({ name: wish.name, brand: wish.brand, color: wish.color || "", kind: LABEL_BY_KIND[wish.kind] || "Kleidung" });
+    setForm({ name: wish.name, brand: wish.brand, color: wish.color || "", category: wish.category || "", kind: LABEL_BY_KIND[wish.kind] || "Kleidung" });
     setEditing(true);
   }
 
@@ -250,7 +313,7 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
         >
           <div className="sticky top-0 z-10 bg-paper/90 backdrop-blur-md" style={{ paddingTop: "max(env(safe-area-inset-top), 0.5rem)" }}>
             <div className="mx-auto flex max-w-lg items-center gap-3 px-5 py-1">
-              <p className="label-caps min-w-0 flex-1 truncate text-muted">Wunschliste · {LABEL_BY_KIND[wish.kind]}</p>
+              <p className="label-caps min-w-0 flex-1 truncate text-muted">Wunschliste · {LABEL_BY_KIND[wish.kind]}{wish.category ? ` · ${wish.category}` : ""}</p>
               <button onClick={onClose} aria-label="Schließen" className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen">
                 <X size={20} />
               </button>
@@ -284,11 +347,19 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
                     />
                   </label>
                 ))}
-                <Picker label="Gehört zu" value={form.kind} onChange={(v) => setForm((f) => ({ ...f, kind: v }))} options={WISH_KINDS.map((k) => k.label)} />
+                <Picker label="Gehört zu" value={form.kind} onChange={(v) => setForm((f) => ({ ...f, kind: v, category: "" }))} options={WISH_KINDS.map((k) => k.label)} />
+                <Picker
+                  label="Kategorie"
+                  value={form.category}
+                  onChange={(v) => setForm((f) => ({ ...f, category: v }))}
+                  groups={["clothing", "accessory"].includes(KIND_BY_LABEL[form.kind]) ? categoryGroups(KIND_BY_LABEL[form.kind], meta) : undefined}
+                  options={["clothing", "accessory"].includes(KIND_BY_LABEL[form.kind]) ? undefined : categoryGroups(KIND_BY_LABEL[form.kind], meta).map((g) => g.group)}
+                  placeholder="Keine"
+                />
                 <div className="flex gap-3 pt-1">
                   <button
                     onClick={() => run("save", async () => {
-                      await wl.update(wish.id, { name: form.name, brand: form.brand, color: form.color, kind: KIND_BY_LABEL[form.kind] });
+                      await wl.update(wish.id, { name: form.name, brand: form.brand, color: form.color, category: form.category, kind: KIND_BY_LABEL[form.kind] });
                       setEditing(false);
                     })}
                     disabled={!form.name.trim() || busy === "save"}
@@ -381,7 +452,7 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
 //  Bereich oben im Shopping-Tab
 // ══════════════════════════════════════════════════════════════
 
-export default function Wishlist({ wl, kind, setKind, lookup, useAiImages, onOpen, onBuy }) {
+export default function Wishlist({ wl, kind, setKind, meta, lookup, useAiImages, onOpen, onBuy }) {
   const [text, setText] = useState("");
   const [brand, setBrand] = useState("");
   const [error, setError] = useState("");
@@ -500,13 +571,17 @@ export default function Wishlist({ wl, kind, setKind, lookup, useAiImages, onOpe
       </div>
 
       {shown.length + pendingHere.length > 0 ? (
-        <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">
-          <AnimatePresence initial={false}>
-            {pendingHere.map((p) => <PendingCard key={p.key} label={p.label} />)}
-            {shown.map((w, i) => (
-              <WishCard key={w.id} wish={w} index={i} checking={wl.checking.includes(w.id)} onSelect={setSelectedId} />
-            ))}
-          </AnimatePresence>
+        <div className="mt-7 space-y-9">
+          {pendingHere.length > 0 && (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">
+              <AnimatePresence initial={false}>
+                {pendingHere.map((p) => <PendingCard key={p.key} label={p.label} />)}
+              </AnimatePresence>
+            </div>
+          )}
+          {groupWishes(shown, kind, meta).map((g) => (
+            <WishGroup key={g.group} title={g.group} wishes={g.items} checking={wl.checking} onSelect={setSelectedId} />
+          ))}
         </div>
       ) : (
         wl.loaded && (
@@ -521,6 +596,7 @@ export default function Wishlist({ wl, kind, setKind, lookup, useAiImages, onOpe
         open={!!selected}
         checking={selected ? wl.checking.includes(selected.id) : false}
         wl={wl}
+        meta={meta}
         onClose={() => setSelectedId(null)}
         onBuy={buy}
         lookup={lookup}

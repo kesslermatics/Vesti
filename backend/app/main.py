@@ -115,6 +115,13 @@ def _cutout_backfill() -> None:
     start_backfill()
     # Videos, die bei einem Neustart mittendrin waren, sind weg: als abgebrochen markieren
     _resume_stuck_scans()
+    # Wunschliste im Hintergrund pflegen: ältere Wünsche einordnen (ein kurzer Modellaufruf),
+    # Vorschaubilder aus Shops durch große Fassungen ersetzen
+    import threading
+
+    from .wishlist import startup_maintenance
+
+    threading.Thread(target=startup_maintenance, name="wish-maintenance", daemon=True).start()
 
 app.add_middleware(
     CORSMiddleware,
