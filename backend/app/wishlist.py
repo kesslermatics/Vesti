@@ -391,6 +391,35 @@ def _variant_context(html: str, values: list[str], limit: int = 5) -> list[str]:
     return snippets
 
 
+_PRICE_KEY = re.compile(r'"(?:price|prices|salePrice|currentPrice|finalPrice|priceAmount|amount)"\s*:', re.I)
+_NUMBER = re.compile(r"\d{1,5}(?:[.,]\d{1,2})?")
+_PRICE_TEXT = re.compile(r"\d{1,5}[.,]\d{2}\s?(?:€|&euro;|EUR)|€\s?\d{1,5}[.,]\d{2}")
+
+
+def _price_hints(html: str, limit: int = 10) -> list[str]:
+    """Preisstellen mit etwas Umgebung, wenn die Produktdaten keinen Preis nennen (Uniqlo, Vagabond …).
+    Das Modell wählt daraus den Produktpreis (nicht Versand, nicht Zubehör)."""
+    hints: list[str] = []
+    # Preis-Schlüssel in eingebetteten Daten zuerst ("price": 160, "prices":{"base":{…"value":24.9}})
+    for m in _PRICE_KEY.finditer(html):
+        tail = html[m.end(): m.end() + 140]
+        if not _NUMBER.search(tail):
+            continue
+        chunk = re.sub(r"\s+", " ", html[max(0, m.start() - 40): m.end() + 120]).strip()
+        if chunk not in hints:
+            hints.append(chunk)
+        if len(hints) >= limit // 2:
+            break
+    for m in _PRICE_TEXT.finditer(html):
+        chunk = re.sub(r"<[^>]+>", " ", html[max(0, m.start() - 60): m.end() + 20])
+        chunk = re.sub(r"\s+", " ", chunk).strip()
+        if chunk not in hints:
+            hints.append(chunk)
+        if len(hints) >= limit:
+            break
+    return hints
+
+
 def read_page(html: str, base_url: str) -> dict[str, Any]:
     """Was die Seite über das Produkt verrät."""
     parser = _PageParser()
@@ -459,6 +488,8 @@ def read_page(html: str, base_url: str) -> dict[str, Any]:
     if images:
         images[0] = _largest_sibling(html, images[0])
     out["images"] = images[:4]
+    if out["price"] is None:
+        out["price_hints"] = _price_hints(html)
     out["variant_values"] = values
     out["variant_found"] = variant_found
     out.setdefault("variant_color", "")
@@ -510,6 +541,8 @@ Bestimme daraus:
   accessory: {", ".join(lists["accessory"])}
   watch (Stil): {", ".join(lists["watch"])}
   fragrance (Duftfamilie): {", ".join(lists["fragrance"])}
+- "price": der aktuelle Preis des Produkts als Zahl (z. B. 24.9), aus "preise_auf_der_seite" oder dem Text;
+  nicht Versandkosten, Gutscheine oder andere Produkte. Unbekannt: null.
 - "is_product": false, wenn das offensichtlich kein einzelnes Produkt ist (Startseite,
   Kategorieseite, Fehlerseite, Captcha), sonst true.{image_rules}
 
@@ -518,7 +551,7 @@ Wenn nur die Adresse da ist, lies Marke und Produkt aus dem Pfad der Adresse.
 Angaben:
 {json.dumps(facts, ensure_ascii=False, indent=1)}
 
-Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "...", "kind": "...", "category": "...", "is_product": true{', "image": 0' if grid else ''}}}"""
+Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "...", "kind": "...", "category": "...", "price": null, "is_product": true{', "image": 0' if grid else ''}}}"""
     contents: list[Any] = []
     if image:
         contents.extend(openai_service._image_parts([(image, "image/jpeg")]))
@@ -537,6 +570,7 @@ Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "..
         "color": str(data.get("color", "")).strip()[:80],
         "kind": kind,
         "category": clean_category(kind, str(data.get("category", ""))),
+        "price": parse_price(data.get("price")),
         "is_product": "false" if data.get("is_product") is False else "true",
         "image": picked if 0 < picked <= grid else 0,
     }
@@ -827,6 +861,7 @@ def create_wish(
         "gewählte_variante_laut_adresse": page.get("variant_values") or [],
         "farbe_laut_seite": page.get("variant_color", ""),
         "variante_auf_der_seite": page.get("variant_context") or [],
+        "preise_auf_der_seite": page.get("price_hints") or [],
     }
     facts = {k: v for k, v in facts.items() if v}
     if not facts:
@@ -880,7 +915,7 @@ def create_wish(
         category=tidy.get("category", "")[:80],
         url=url[:1000],
         shop=(page.get("site") or (_shop_name(url) if url else ""))[:120],
-        price=page.get("price"),
+        price=page.get("price") or tidy.get("price"),
         currency=(page.get("currency") or "EUR")[:10],
         description=description,
     )
@@ -1067,6 +1102,47 @@ def refresh_small_images() -> None:
         log.warning("Wunschliste: Bilder auffrischen fehlgeschlagen", exc_info=True)
 
 
+def backfill_prices() -> None:
+    """Wünsche mit Link, aber ohne Preis: Seite neu lesen; nennt sie keinen Preis in den Produktdaten,
+    wählt das kleine Modell ihn aus den Preisstellen (ein kurzer Textaufruf je Wunsch)."""
+    from .database import SessionLocal
+
+    done = 0
+    try:
+        with SessionLocal() as db:
+            ids = db.scalars(select(models.WishlistItem.id).where(
+                models.WishlistItem.url != "", models.WishlistItem.price.is_(None))).all()
+        for wish_id in ids:
+            with SessionLocal() as db:
+                wish = db.get(models.WishlistItem, wish_id)
+                try:
+                    body, _, final_url = _fetch(wish.url, MAX_PAGE_BYTES)
+                    page = read_page(body.decode("utf-8", errors="replace"), final_url)
+                except Exception:  # noqa: BLE001
+                    continue
+                price, currency = page.get("price"), page.get("currency") or "EUR"
+                if price is None and page.get("price_hints"):
+                    prompt = f"""Produkt: {wish.brand} {wish.name} ({wish.color}). Adresse: {wish.url}
+Preisstellen auf der Seite:
+{json.dumps(page["price_hints"], ensure_ascii=False, indent=1)}
+Welcher ist der aktuelle Preis dieses Produkts (nicht Versand, nicht andere Produkte)?
+Antworte AUSSCHLIESSLICH mit JSON: {{"price": 24.9}} oder {{"price": null}}"""
+                    try:
+                        response = openai_service._call_with_retry(model=get_settings().light_model, contents=[prompt])
+                        price = parse_price((openai_service._extract_json(response.text or "{}")).get("price"))
+                    except Exception:  # noqa: BLE001
+                        price = None
+                if price:
+                    wish.price, wish.currency = price, currency[:10]
+                    db.commit()
+                    done += 1
+        if done:
+            log.info("Wunschliste: %d Preise nachgetragen", done)
+    except Exception:  # noqa: BLE001
+        log.warning("Wunschliste: Preise nachtragen fehlgeschlagen", exc_info=True)
+
+
 def startup_maintenance() -> None:
     backfill_categories()
     refresh_small_images()
+    backfill_prices()

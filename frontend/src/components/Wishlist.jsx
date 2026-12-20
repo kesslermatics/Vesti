@@ -206,7 +206,8 @@ function WishGroup({ title, wishes, checking, onSelect }) {
 }
 
 function WishCard({ wish, checking, onSelect, index, variant = "grid" }) {
-  const label = [wish.brand, formatPrice(wish.price, wish.currency)].filter(Boolean).join(" · ");
+  const label = wish.brand;
+  const price = formatPrice(wish.price, wish.currency);
   return (
     <motion.button
       layout
@@ -228,6 +229,7 @@ function WishCard({ wish, checking, onSelect, index, variant = "grid" }) {
       </div>
       <p className="mt-2.5 line-clamp-2 font-display text-[18px] font-semibold leading-[1.15] text-ink-900">{wish.name}</p>
       {wish.color && <ColorTag color={wish.color} className="mt-1 max-w-full text-[12.5px] text-ink-800" />}
+      {price && <p className="mt-0.5 text-[13px] font-medium tabular-nums text-ink-900">{price}</p>}
       {label && <p className="label-caps mt-1 truncate text-muted">{label}</p>}
     </motion.button>
   );
