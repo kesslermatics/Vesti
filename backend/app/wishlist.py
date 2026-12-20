@@ -323,6 +323,38 @@ def _variant_image(html: str, default: str, values: list[str]) -> str | None:
     return best
 
 
+_DIGITS = re.compile(r"\d+")
+SIBLING_MAX = 2048  # größte Fassung, die wir aus einer Größenreihe nehmen
+
+
+def _largest_sibling(html: str, url: str) -> str:
+    """Dieselbe Bilddatei in größter Fassung, wenn die Seite mehrere Größen anbietet (srcset, CDN-Pfade wie
+    /thumbnails/200/… bis /thumbnails/2048/…). Verwandt sind Adressen, die sich in genau einer Zahl
+    unterscheiden, und zwar einer Größe (ab 100); Farbcode und Bildposition bleiben so gleich."""
+    base = urlparse(url)
+    base_nums = _DIGITS.findall(base.path)
+    skeleton = _DIGITS.sub("#", base.path)
+    best_url, best_size = url, 0
+    for found in set(_IMG_URL.findall(html.replace("\\/", "/"))):
+        cand = urlparse(unescape(found))
+        if cand.netloc != base.netloc or _DIGITS.sub("#", cand.path) != skeleton:
+            continue
+        nums = _DIGITS.findall(cand.path)
+        diff = [(x, y) for x, y in zip(base_nums, nums) if x != y]
+        # Genau eine Zahl anders, und beide sehen nach Größe aus (sonst könnte es eine andere Farbe sein)
+        if len(diff) != 1 or not all(100 <= int(v) <= 5000 for v in diff[0]):
+            continue
+        size = int(diff[0][1])
+        if size <= SIBLING_MAX and size > best_size:
+            best_url, best_size = cand.geturl(), size
+    if best_size:
+        # größer als das Original? sonst bleibt es
+        orig = max([int(n) for n in base_nums if 100 <= int(n) <= 5000] or [0])
+        if best_size > orig:
+            return best_url
+    return url
+
+
 _SKIP_IMAGE = re.compile(r"logo|icon|sprite|chip|swatch|badge|banner|placeholder|payment|flag|avatar", re.I)
 
 
@@ -423,6 +455,9 @@ def read_page(html: str, base_url: str) -> dict[str, Any]:
         if chosen:
             images = [chosen] + [u for u in images if u != chosen]
             variant_found = True
+    # Erstes Bild (das gewünschte, ggf. die gewählte Farbe) in der größten angebotenen Fassung
+    if images:
+        images[0] = _largest_sibling(html, images[0])
     out["images"] = images[:4]
     out["variant_values"] = values
     out["variant_found"] = variant_found
@@ -990,7 +1025,7 @@ Antworte AUSSCHLIESSLICH mit JSON: {{"<id>": "<Kategorie>", ...}}"""
 
 
 def refresh_small_images() -> None:
-    """Wünsche, deren Bild nur ein Vorschaubild ist (kleiner als TOO_SMALL), einmal in großer Fassung
+    """Wünsche, deren Bild klein ist (unter GOOD_ENOUGH), einmal in großer Fassung
     neu laden. Läuft nach dem Start im Hintergrund; was sich nicht verbessern lässt, bleibt."""
     from .database import SessionLocal
 
@@ -1010,7 +1045,7 @@ def refresh_small_images() -> None:
                             current = max(img.size)
                     except Exception:  # noqa: BLE001
                         current = 0
-                if current >= TOO_SMALL:
+                if current >= GOOD_ENOUGH:
                     continue
                 try:
                     body, _, final_url = _fetch(wish.url, MAX_PAGE_BYTES)
