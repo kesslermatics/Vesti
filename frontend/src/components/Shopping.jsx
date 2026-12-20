@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUp, Check, ImagePlus, Minus, RotateCcw, Ruler, ScanSea
 import { api } from "../api";
 import Picker from "./boutique/Picker";
 import ScoreRing from "./boutique/ScoreRing";
-import { pickThumb } from "./boutique/GarmentCard";
+import { imageBox, pickThumb } from "./boutique/GarmentCard";
 
 // Shopping als Personal Shopper, ein Feld für beides: Ein Wunsch („etwas fürs Büro“) oder gar
 // nichts ergibt eine Einkaufsliste aus der eigenen Garderobe heraus. Eine eingefügte
@@ -89,7 +89,7 @@ function Matches({ names, lookup, useAiImages, onOpen, title = "Passt zu" }) {
         <div className="rail -mx-5 mt-2 flex gap-2.5 overflow-x-auto px-5">
           {pictured.map(({ name, match }) => (
             <button key={name} onClick={() => onOpen?.(match.kind, match.entry)} className="w-[76px] flex-shrink-0 text-left">
-              <span className="block aspect-square overflow-hidden rounded-[14px] bg-[#efede8]">
+              <span className={`block aspect-square overflow-hidden rounded-[14px] ${imageBox(pickThumb(match.entry, useAiImages))}`}>
                 <img src={pickThumb(match.entry, useAiImages)} alt="" className="h-full w-full object-contain" loading="lazy" />
               </span>
               <span className="mt-1 line-clamp-2 break-words text-[11.5px] leading-tight text-ink-800">{match.entry.name}</span>

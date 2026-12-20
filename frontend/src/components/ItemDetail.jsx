@@ -12,6 +12,7 @@ import freshImages from "./boutique/freshImages";
 import PinnedPhoto from "./boutique/PinnedPhoto";
 import { confirmDialog } from "./ConfirmDialog";
 import { useLayer } from "./layers";
+import { imageBox } from "./boutique/GarmentCard";
 
 // ── Bezeichnungen für die Detail-Schlüssel der KI ─────────────────────
 const DETAIL_LABELS = {
@@ -43,7 +44,7 @@ function Slide({ slide, alt, lazy }) {
     if (fullRef.current?.complete && fullRef.current.naturalWidth) setLoaded(true);
   }, []);
   return (
-    <div className="relative aspect-square w-full flex-shrink-0 snap-center">
+    <div className={`relative aspect-square w-full flex-shrink-0 snap-center ${slide.studio ? "" : "bg-[#efede8]"}`}>
       {!loaded && <img src={slide.thumb} alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} />}
       <img ref={fullRef} src={slide.full} alt={alt} loading={lazy ? "lazy" : "eager"} onLoad={() => setLoaded(true)} className="absolute inset-0 h-full w-full object-contain" draggable={false} />
     </div>
@@ -72,7 +73,7 @@ export function Gallery({ item }) {
       <div
         ref={ref}
         onScroll={(e) => setActive(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
-        className="rail flex snap-x snap-mandatory overflow-x-auto rounded-[26px] bg-[#efede8]"
+        className="rail flex snap-x snap-mandatory overflow-x-auto rounded-[26px]"
       >
         {slides.map((slide, i) => (
           <Slide key={slide.full} slide={slide} alt={i === 0 ? item.name : ""} lazy={i > 0} />
@@ -427,7 +428,7 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
               {editing && editData && (
                 <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-9">
                   <div className="flex items-end gap-4">
-                    <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl bg-[#efede8]">
+                    <div className={`h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl ${item.has_ai_image ? "" : "bg-[#efede8]"}`}>
                       <img src={item.has_ai_image ? item.ai_thumbnail_url || item.ai_image_url : item.thumbnail_url || item.image_url} alt="" className="h-full w-full object-contain" />
                     </div>
                     <label className="block min-w-0 flex-1">
@@ -523,7 +524,7 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
                         <div className="grid grid-cols-3 gap-3">
                           {result.pieces.map((p) => (
                             <div key={p.item_id}>
-                              <div className="aspect-square overflow-hidden rounded-2xl bg-[#efede8]">
+                              <div className={`aspect-square overflow-hidden rounded-2xl ${useAiImages && p.has_ai_image ? "" : "bg-[#efede8]"}`}>
                                 <img src={useAiImages && p.has_ai_image ? p.ai_thumbnail_url || p.ai_image_url : p.thumbnail_url || p.image_url} alt={p.name} className="h-full w-full object-contain" />
                               </div>
                               <p className="mt-1.5 line-clamp-2 font-display text-[15px] font-semibold leading-tight text-ink-900">{p.name}</p>

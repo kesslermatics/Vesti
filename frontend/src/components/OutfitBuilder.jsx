@@ -20,7 +20,7 @@ import { ArrowLeft, Check, Gem, Loader2, Plus, Search, Sparkles, Trash2, Watch a
 import { api } from "../api";
 import Picker, { Dropdown } from "./boutique/Picker";
 import FlatLay, { layerSort } from "./boutique/FlatLay";
-import { pickThumb } from "./boutique/GarmentCard";
+import { imageBox, pickThumb } from "./boutique/GarmentCard";
 import ScoreRing from "./boutique/ScoreRing";
 import PinnedPhoto from "./boutique/PinnedPhoto";
 import { confirmDialog } from "./ConfirmDialog";
@@ -132,7 +132,7 @@ function ItemPickerSheet({ open, onClose, items, selectedIds, onToggle, useAiIma
                 const on = selectedIds.includes(item.id);
                 return (
                   <button key={item.id} onClick={() => onToggle(item.id)} aria-pressed={on} className="text-left">
-                    <div className={`relative aspect-square overflow-hidden rounded-2xl bg-[#efede8] transition ${on ? "ring-2 ring-ink-900 ring-offset-2 ring-offset-paper" : ""}`}>
+                    <div className={`relative aspect-square overflow-hidden rounded-2xl ${imageBox(pickThumb(item, useAiImages))} transition ${on ? "ring-2 ring-ink-900 ring-offset-2 ring-offset-paper" : ""}`}>
                       <img src={pickThumb(item, useAiImages)} alt={item.name} className="h-full w-full object-contain" />
                       {on && <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-paper"><Check size={14} /></span>}
                     </div>
@@ -162,7 +162,7 @@ function ExtraRow({ title, Icon, entries, current, onPick, useAiImages, divider 
   return (
     <div className={`flex items-center gap-3 py-3 ${divider ? "border-t border-hairline" : ""}`}>
       {current ? (
-        <img src={pickThumb(current, useAiImages)} alt="" className="h-12 w-12 flex-shrink-0 rounded-xl bg-[#efede8] object-contain" />
+        <img src={pickThumb(current, useAiImages)} alt="" className={`h-12 w-12 flex-shrink-0 rounded-xl object-contain ${imageBox(pickThumb(current, useAiImages))}`} />
       ) : (
         <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl border border-dashed border-ink-900/20 text-muted"><Icon size={18} strokeWidth={1.5} /></span>
       )}
@@ -438,7 +438,7 @@ export default function OutfitBuilder({
                     <ul className="divide-y divide-hairline">
                       {selectedItems.map((item) => (
                         <li key={item.id} className="flex items-center gap-3 py-2.5">
-                          <img src={pickThumb(item, useAiImages)} alt="" className="h-12 w-12 flex-shrink-0 rounded-xl bg-[#efede8] object-contain" />
+                          <img src={pickThumb(item, useAiImages)} alt="" className={`h-12 w-12 flex-shrink-0 rounded-xl object-contain ${imageBox(pickThumb(item, useAiImages))}`} />
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-display text-[17px] font-semibold text-ink-900">{item.name || item.category}</p>
                             <p className="label-caps truncate text-muted">{[item.brand, item.category].filter(Boolean).join(" · ")}</p>

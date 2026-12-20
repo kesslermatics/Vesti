@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { pickThumb } from "./GarmentCard";
+import { isStudio, pickThumb } from "./GarmentCard";
 
 // Welche Teile im Flat-Lay vorne liegen: die oberste Schicht zuerst, Kleinteile zuletzt.
 const LAYER_ORDER = ["Jacken & Mäntel", "Anzüge & Sets", "Pullover & Hoodies", "Oberteile", "Röcke & Kleider", "Hosen", "Schuhe", "Gürtel, Mützen & Schals"];
@@ -48,7 +48,7 @@ export default function FlatLay({ pieces, useAiImages = true, className = "", em
           initial={animate ? { opacity: 0, scale: 0.92 } : false}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className={`relative min-h-0 overflow-hidden rounded-[18px] bg-[#f4f2ee] ${onPieceClick ? "cursor-pointer transition hover:brightness-[0.97]" : ""} ${layout[index]}`}
+          className={`relative min-h-0 overflow-hidden rounded-[18px] ${isStudio(pickThumb(piece, useAiImages)) ? "" : "bg-[#f4f2ee]"} ${onPieceClick ? "cursor-pointer transition hover:brightness-[0.97]" : ""} ${layout[index]}`}
         >
           <img src={pickThumb(piece, useAiImages)} alt={piece.name || ""} draggable={false} className="h-full w-full object-contain p-1.5" />
           {hidden > 0 && index === shown.length - 1 && (

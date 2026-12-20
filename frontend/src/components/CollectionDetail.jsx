@@ -238,7 +238,7 @@ function ProductPage({
           {editing && draft ? (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-9">
               <div className="flex items-center gap-4">
-                <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl bg-[#efede8]">
+                <div className={`h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl ${entry.has_ai_image ? "" : "bg-[#efede8]"}`}>
                   <img src={entry.has_ai_image ? entry.ai_thumbnail_url || entry.ai_image_url : entry.thumbnail_url || entry.image_url} alt="" className="h-full w-full object-contain" />
                 </div>
                 <div className="min-w-0">

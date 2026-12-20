@@ -9,7 +9,7 @@ import { Sparkles } from "lucide-react";
 import { api } from "../api";
 import OutfitBuilder from "./OutfitBuilder";
 import FlatLay, { layerSort } from "./boutique/FlatLay";
-import { pickThumb } from "./boutique/GarmentCard";
+import { imageBox, pickThumb } from "./boutique/GarmentCard";
 import ScoreRing from "./boutique/ScoreRing";
 
 /** Neu gespeicherte Looks aus dem Baukasten der Sammlung (Export vom Stylisten) landen per Event hier. */
@@ -60,7 +60,7 @@ function LookCard({ outfit, meta, useAiImages, onOpen, index }) {
         <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
           {extras.map((extra) => (
             <span key={`${extra.id}-${extra.name}`} className="inline-flex items-center gap-1.5">
-              <img src={pickThumb(extra, useAiImages)} alt="" className="h-6 w-6 rounded-full bg-[#efede8] object-contain" />
+              <img src={pickThumb(extra, useAiImages)} alt="" className={`h-6 w-6 rounded-full object-contain ${imageBox(pickThumb(extra, useAiImages))}`} />
               {[extra.brand, extra.name].filter(Boolean).join(" ").replace(/^(.+) \1/, "$1") || extra.type}
             </span>
           ))}

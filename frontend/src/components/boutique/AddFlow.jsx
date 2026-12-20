@@ -283,7 +283,7 @@ export function StudioPreview({ aiImage, original, photos, regenerating, onRegen
 
   return (
     <div>
-      <div className="relative aspect-square overflow-hidden rounded-[26px] bg-[#efede8]">
+      <div className={`relative aspect-square overflow-hidden rounded-[26px] ${aiImage && !showOriginal ? "" : "bg-[#efede8]"}`}>
         <AnimatePresence mode="wait">
           <motion.img key={src} src={src} alt="" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute inset-0 h-full w-full object-contain" />
         </AnimatePresence>

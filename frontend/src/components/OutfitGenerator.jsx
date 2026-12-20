@@ -5,7 +5,7 @@ import { api } from "../api";
 import { TextField } from "./Field";
 import Picker from "./boutique/Picker";
 import FlatLay, { layerSort } from "./boutique/FlatLay";
-import { pickThumb } from "./boutique/GarmentCard";
+import { imageBox, pickThumb } from "./boutique/GarmentCard";
 import PinnedPhoto from "./boutique/PinnedPhoto";
 
 // Wetter: kurz und bildlich statt meteorologisch – schnell gewählt.
@@ -233,7 +233,7 @@ function ExtraLine({ label, Icon, entry, onClick, useAiImages }) {
   const name = [entry.brand, entry.name].filter(Boolean).join(" ").replace(/^(.+) \1/, "$1");
   return (
     <button onClick={() => onClick?.(entry.watch_id ?? entry.fragrance_id ?? entry.accessory_id)} className="flex w-full items-start gap-3 py-2.5 text-left">
-      <img src={pickThumb(entry, useAiImages)} alt="" className="h-11 w-11 flex-shrink-0 rounded-xl bg-[#efede8] object-contain" />
+      <img src={pickThumb(entry, useAiImages)} alt="" className={`h-11 w-11 flex-shrink-0 rounded-xl object-contain ${imageBox(pickThumb(entry, useAiImages))}`} />
       <span className="min-w-0 flex-1">
         <span className="label-caps flex items-center gap-1 text-muted"><Icon size={11} />{label}</span>
         <span className="block truncate text-[15px] text-ink-900">{name}</span>

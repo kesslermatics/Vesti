@@ -4,6 +4,7 @@ import { ArrowRight, Droplets, RotateCcw, Sparkles, X } from "lucide-react";
 import { api } from "../api";
 import { TextField } from "./Field";
 import Picker from "./boutique/Picker";
+import { imageBox } from "./boutique/GarmentCard";
 
 // Was der Parfümeur gerade tut – wechselt im Kreis, solange er arbeitet.
 const WORKING = [
@@ -52,7 +53,7 @@ function Pick({ pick, onOpen }) {
         initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, filter: "blur(10px)" }}
         animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
         transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-        className="mx-auto mt-3 aspect-square w-[72%] max-w-[260px] overflow-hidden rounded-[28px] bg-[#efede8]"
+        className={`mx-auto mt-3 aspect-square w-[72%] max-w-[260px] overflow-hidden rounded-[28px] ${imageBox(pick.thumbnail_url)}`}
       >
         <img src={pick.thumbnail_url} alt={pick.name} className="h-full w-full object-contain transition duration-500 group-hover:scale-[1.03]" />
       </motion.div>
@@ -177,7 +178,7 @@ export default function FragranceAdvice({ meta, onSelectId }) {
 
               {result.alternative && (
                 <button onClick={() => onSelectId?.(result.alternative.id)} className="flex w-full items-center gap-3 border-t border-hairline pt-4 text-left">
-                  <img src={result.alternative.thumbnail_url} alt="" className="h-14 w-14 flex-shrink-0 rounded-xl bg-[#efede8] object-contain" />
+                  <img src={result.alternative.thumbnail_url} alt="" className={`h-14 w-14 flex-shrink-0 rounded-xl object-contain ${imageBox(result.alternative.thumbnail_url)}`} />
                   <span className="min-w-0 flex-1">
                     <span className="label-caps block text-muted">Oder</span>
                     <span className="block truncate font-display text-[19px] font-semibold text-ink-900">{result.alternative.name}</span>

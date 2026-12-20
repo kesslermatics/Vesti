@@ -9,6 +9,11 @@ export function pickThumb(entry, useAiImages) {
   return entry.thumbnail_url || entry.image_url;
 }
 
+// Freigestellte Studiobilder stehen frei auf dem Papier; eigene Fotos (mit echtem Hintergrund)
+// bekommen weiter eine ruhige Fläche, damit sie nicht als harte Rechtecke dazwischen stehen.
+export const isStudio = (url) => typeof url === "string" && /\/ai-(image|thumbnail)(\?|$)/.test(url);
+export const imageBox = (url) => (isStudio(url) ? "" : "bg-[#efede8]");
+
 // Konzentrationen so kurz, wie sie auf Etiketten im Handel stehen
 const SHORT_CONCENTRATION = {
   "Eau de Cologne": "EdC", "Eau Fraîche": "Eau Fraîche", "Eau de Toilette": "EdT", "Eau de Parfum": "EdP",
@@ -68,7 +73,7 @@ export default function GarmentCard({ entry, kind = "clothing", useAiImages, onS
         onClick={() => onSelect(entry)}
         className="group flex w-full items-center gap-4 py-3 text-left"
       >
-        <div className="relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-xl bg-[#efede8]">
+        <div className={`relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-xl ${imageBox(thumb)}`}>
           <img src={thumb} alt="" loading="lazy" draggable={false} className="h-full w-full object-contain" />
         </div>
         <div className="min-w-0 flex-1">
@@ -94,7 +99,7 @@ export default function GarmentCard({ entry, kind = "clothing", useAiImages, onS
       className={`group text-left ${variant === "rail" ? "w-[42vw] max-w-[190px] flex-shrink-0" : "w-full"}`}
     >
       {/* Quadratisch wie die Studiobilder, das Bild immer ganz – nichts wird abgeschnitten. */}
-      <div className="relative aspect-square overflow-hidden rounded-[18px] bg-[#efede8]">
+      <div className={`relative aspect-square overflow-hidden rounded-[18px] ${imageBox(thumb)}`}>
         <img
           src={thumb}
           alt={title}
