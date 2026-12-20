@@ -21,6 +21,8 @@ import Chat from "./components/Chat";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SavedOutfits, { OUTFIT_SAVED_EVENT } from "./components/SavedOutfits";
 import OutfitBuilder from "./components/OutfitBuilder";
+import ConfirmHost from "./components/ConfirmDialog";
+import { useLayer } from "./components/layers";
 
 // Vier Haupteinträge in der Bottom-Bar. Die Sammlungen sind bewusst KEINE
 // eigenen Tabs, sondern liegen als Segmented Control innerhalb von "Sammlung" –
@@ -136,14 +138,13 @@ function EmptyShelf({ title, text }) {
 // ── Konto-Menü: klappt unter den Initialen auf, wie die Menüs der Produktseiten ──
 function AccountMenu({ open, anchorRef, user, onClose, onOpenProfile, onLogout }) {
   const [pos, setPos] = useState(null);
+  // Escape und Zurück schließen das Menü
+  useLayer(open, onClose, { dialog: false });
   useEffect(() => {
     if (!open) return;
     const r = anchorRef.current?.getBoundingClientRect();
     if (r) setPos({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right) });
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, anchorRef, onClose]);
+  }, [open, anchorRef]);
 
   return (
     <>
@@ -237,28 +238,9 @@ export default function App() {
   // Eine per "Alle ansehen" geöffnete Gruppe der Sammlung (null = alle Stangen)
   const [openGroup, setOpenGroup] = useState(null);
 
-  const anyOverlay =
-    selectedItem || selectedWatch || selectedAccessory || selectedFragrance || addOpen || profileOpen || openGroup;
-
-  // Android/iOS Zurück-Button: Overlay schließen statt App verlassen
-  useEffect(() => {
-    function onPopState() {
-      if (selectedItem) return setSelectedItem(null);
-      if (selectedWatch) return setSelectedWatch(null);
-      if (selectedAccessory) return setSelectedAccessory(null);
-      if (selectedFragrance) return setSelectedFragrance(null);
-      if (profileOpen) return setProfileOpen(false);
-      if (addOpen) return setAddOpen(false);
-      if (openGroup) return setOpenGroup(null);
-      history.pushState({ overlay: false }, "");
-    }
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [selectedItem, selectedWatch, selectedAccessory, selectedFragrance, addOpen, profileOpen, openGroup]);
-
-  useEffect(() => {
-    if (anyOverlay) history.pushState({ overlay: true }, "");
-  }, [anyOverlay]);
+  // Eine geöffnete Gruppe schließt mit Zurück wie jede andere Ebene. Detailseiten, Profil und
+  // Erfassung melden sich selbst an (siehe components/layers.js).
+  useLayer(Boolean(openGroup), () => setOpenGroup(null), { dialog: false });
 
   // Neue Abteilung oder anderer Tab: wieder alle Stangen zeigen
   useEffect(() => {
@@ -433,8 +415,7 @@ export default function App() {
     <div className="min-h-full pb-32">
       {/* Header: das Schild über der Boutique */}
       <header
-        className="sticky z-30 bg-paper/90 backdrop-blur-md"
-        style={{ top: "env(safe-area-inset-top, 0)" }}
+        className="sticky top-0 z-30 bg-paper/90 backdrop-blur-md"
       >
         <div
           className="max-w-3xl mx-auto px-5 grid grid-cols-[44px_1fr_44px] items-center"
@@ -744,7 +725,8 @@ export default function App() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              className="h-[calc(100dvh-9.5rem-env(safe-area-inset-bottom))]"
+              // Seite minus Kopf, Abstand und Leiste; der Kopf wächst um den Notch über 0.75rem hinaus
+              style={{ height: "calc(100dvh - 9.5rem - env(safe-area-inset-bottom) - max(0px, env(safe-area-inset-top) - 0.75rem))" }}
             >
               <Chat hasWatches={watches.length > 0} hasFragrances={fragrances.length > 0} />
             </motion.div>
@@ -763,7 +745,7 @@ export default function App() {
             exit={{ opacity: 0, y: 20 }}
             onClick={() => setAddOpen(true)}
             whileTap={{ scale: 0.92 }}
-            className="fixed bottom-[88px] right-5 z-40 bg-ink-900 text-paper rounded-full shadow-[0_10px_30px_-8px_rgba(28,25,22,0.55)] pl-4 pr-5 h-12 text-[14px] font-medium flex items-center gap-2 transition"
+            className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] right-5 z-40 bg-ink-900 text-paper rounded-full shadow-[0_10px_30px_-8px_rgba(28,25,22,0.55)] pl-4 pr-5 h-12 text-[14px] font-medium flex items-center gap-2 transition"
           >
             <Plus size={18} /> {ADD_LABEL[kind]}
           </motion.button>
@@ -776,7 +758,7 @@ export default function App() {
             exit={{ opacity: 0, y: 20 }}
             onClick={() => { setOutfitBuilderPrefill(null); setOutfitBuilderOpen(true); }}
             whileTap={{ scale: 0.92 }}
-            className="fixed bottom-[88px] right-5 z-40 bg-ink-900 text-paper rounded-full shadow-[0_10px_30px_-8px_rgba(28,25,22,0.55)] pl-4 pr-5 h-12 text-[14px] font-medium flex items-center gap-2 transition"
+            className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] right-5 z-40 bg-ink-900 text-paper rounded-full shadow-[0_10px_30px_-8px_rgba(28,25,22,0.55)] pl-4 pr-5 h-12 text-[14px] font-medium flex items-center gap-2 transition"
           >
             <Plus size={18} /> Outfit erstellen
           </motion.button>
@@ -927,6 +909,8 @@ export default function App() {
         onOpenProfile={() => setProfileOpen(true)}
         onLogout={logout}
       />
+
+      <ConfirmHost />
 
       {/* Profil als eigene Seite über allem, damit es kein eigener Tab sein muss */}
       <AnimatePresence>

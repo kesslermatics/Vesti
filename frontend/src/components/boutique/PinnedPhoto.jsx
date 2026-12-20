@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
+import { useLayer } from "../layers";
 
 /**
  * Die Anprobe als Polaroid am Moodboard. Während das Bild entsteht, "entwickelt" es sich im
@@ -52,7 +53,16 @@ export default function PinnedPhoto({ src, loading, caption, tilt = -2, arrive =
               rotate: { duration: 1.1, times: [0, 0.55, 0.8, 1], ease: "easeOut" },
             }}
             className="relative w-[78%] max-w-[300px] cursor-zoom-in bg-white p-2.5 pb-3 shadow-[0_24px_50px_-20px_rgba(28,25,22,0.55)]"
+            role="button"
+            tabIndex={0}
+            aria-label="Anprobe groß ansehen"
             onClick={() => setZoom(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setZoom(true);
+              }
+            }}
           >
             {/* Das Tape klebt das Foto zum Schluss fest */}
             <span aria-hidden="true" className="absolute -top-3.5 left-1/2 h-7 w-24 -translate-x-1/2 rotate-[-4deg]">
@@ -64,26 +74,37 @@ export default function PinnedPhoto({ src, loading, caption, tilt = -2, arrive =
                 style={{ backgroundImage: "repeating-linear-gradient(90deg, rgba(255,255,255,0.18) 0 3px, transparent 3px 7px)" }}
               />
             </span>
-            <img src={src} alt={caption ? `Anprobe: ${caption}` : "Anprobe"} className="block w-full" />
+            <img src={src} alt={caption ? `Anprobe: ${caption}` : "Anprobe"} width={900} height={1600} className="block h-auto w-full" />
             {caption && <figcaption className="mt-2.5 px-1 text-center font-display text-[17px] italic leading-tight text-ink-800">{caption}</figcaption>}
           </motion.figure>
         )}
       </AnimatePresence>
 
-      {zoom && src && createPortal(
-        <motion.div
-          className="fixed inset-0 z-[95] flex items-center justify-center bg-ink-900/85 p-4"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          onClick={() => setZoom(false)}
-        >
-          <button aria-label="Schließen" className="absolute right-4 flex h-11 w-11 items-center justify-center rounded-full bg-paper/15 text-paper" style={{ top: "max(env(safe-area-inset-top), 1rem)" }}>
-            <X size={20} />
-          </button>
-          <motion.img initial={{ scale: 0.94 }} animate={{ scale: 1 }} src={src} alt="Anprobe" className="max-h-full max-w-full rounded-lg object-contain" />
-        </motion.div>,
-        document.body
-      )}
+      {zoom && src && <Zoom src={src} onClose={() => setZoom(false)} />}
     </div>
+  );
+}
+
+/** Die Anprobe groß: Antippen, Escape oder Zurück schließen. */
+function Zoom({ src, onClose }) {
+  const layerRef = useLayer(true, onClose);
+  return createPortal(
+    <motion.div
+      ref={layerRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Anprobe"
+      className="fixed inset-0 z-[95] flex items-center justify-center overscroll-contain bg-ink-900/85 p-4 outline-none"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      onClick={onClose}
+    >
+      <button aria-label="Schließen" className="absolute right-4 flex h-11 w-11 items-center justify-center rounded-full bg-paper/15 text-paper" style={{ top: "max(env(safe-area-inset-top), 1rem)" }}>
+        <X size={20} />
+      </button>
+      <motion.img initial={{ scale: 0.94 }} animate={{ scale: 1 }} src={src} alt="Anprobe" className="max-h-full max-w-full rounded-lg object-contain" />
+    </motion.div>,
+    document.body
   );
 }

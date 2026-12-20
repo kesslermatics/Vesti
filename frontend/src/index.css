@@ -20,6 +20,41 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Ein Overlay liegt offen: die Seite darunter scrollt nicht mit (siehe components/layers.js) */
+html.layer-open {
+  overflow: hidden;
+}
+
+/* Tastatur-Fokus sichtbar machen; beim Tippen und Klicken bleibt er unsichtbar. */
+:where(a, button, summary, [role="button"], [role="tab"], [role="option"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid #1c1916;
+  outline-offset: 2px;
+}
+
+/* Langes Drücken auf Knöpfe markiert keinen Text und öffnet kein Kontextmenü */
+button,
+[role="button"],
+[role="tab"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Kleine Knöpfe bekommen eine unsichtbare Tippfläche von mindestens 44 × 44 px */
+/* :where() = keine Spezifität, damit `absolute` & Co. an einem Knopf weiter gelten */
+:where(.hit) {
+  position: relative;
+}
+.hit::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
 /* Dezente Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

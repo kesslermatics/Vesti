@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ChevronDown, Search } from "lucide-react";
@@ -23,19 +23,21 @@ export default function Picker({ label, value, onChange, options, groups, multip
   const anchorRef = useRef(null);
   const selected = multiple ? (Array.isArray(value) ? value : []) : value || "";
   const display = multiple ? selected.join(", ") : selected;
+  const id = useId();
 
   return (
     <div>
-      <span className="label-caps block text-muted">{label}</span>
+      <span id={`${id}-label`} className="label-caps block text-muted">{label}</span>
       <button
         ref={anchorRef}
         type="button"
+        aria-labelledby={`${id}-label ${id}-value`}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`mt-1 flex w-full items-center gap-2 border-b py-2.5 text-left transition focus:outline-none ${open ? "border-ink-900" : "border-ink-900/25 hover:border-ink-900"}`}
+        className={`mt-1 flex w-full items-center gap-2 border-b py-2.5 text-left transition-colors ${open ? "border-ink-900" : "border-ink-900/25 hover:border-ink-900"}`}
       >
-        <span className={`min-w-0 flex-1 truncate text-[16px] first-letter:uppercase ${display ? "text-ink-900" : "text-muted/70"}`}>{display || placeholder}</span>
+        <span id={`${id}-value`} className={`min-w-0 flex-1 truncate text-[16px] first-letter:uppercase ${display ? "text-ink-900" : "text-muted/70"}`}>{display || placeholder}</span>
         <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.18 }} className="flex-shrink-0 text-muted">
           <ChevronDown size={16} />
         </motion.span>
@@ -177,11 +179,12 @@ export function Dropdown({ anchorRef, open, label, options, groups, multiple = f
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Suchen"
-                className="min-w-0 flex-1 bg-transparent text-[15px] text-ink-900 placeholder:text-muted/70 outline-none"
+                aria-label={`${label} durchsuchen`}
+                className="min-w-0 flex-1 bg-transparent text-[16px] text-ink-900 placeholder:text-muted/70 outline-none"
               />
             </label>
           )}
-          <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1.5">
+          <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5">
             {!multiple && allowEmpty && !query && (
               <Row index={0} active={active === 0} label={emptyLabel} muted on={selected === ""} onClick={() => pick("")} />
             )}

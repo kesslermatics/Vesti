@@ -44,7 +44,7 @@ function LookCard({ outfit, meta, useAiImages, onOpen, index }) {
         {outfit.has_tryon && outfit.tryon_url && (
           <span className="absolute -bottom-3 -right-1 w-[30%] max-w-[120px] rotate-[4deg] bg-white p-1.5 pb-4 shadow-[0_12px_26px_-12px_rgba(28,25,22,0.55)]">
             <span aria-hidden="true" className="absolute -top-2 left-1/2 h-4 w-12 -translate-x-1/2 -rotate-3 bg-[#e8dcc6]/85" />
-            <img src={outfit.tryon_url} alt="Anprobe" className="block h-auto w-full" />
+            <img src={outfit.tryon_url} alt="Anprobe" width={900} height={1600} loading="lazy" className="block h-auto w-full" />
           </span>
         )}
       </div>

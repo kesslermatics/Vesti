@@ -4,6 +4,7 @@ import { ArrowLeft, Check, Copy, HelpCircle, KeyRound, Loader2 } from "lucide-re
 import { api } from "../api";
 import { TextField } from "./Field";
 import Picker from "./boutique/Picker";
+import { useLayer } from "./layers";
 
 // Das Profil als Maßkarte beim Schneider: oben dein Name, dann die Maße mit gepunkteter Linie
 // bis zum Wert, darunter Größen und Vorlieben. Gespeichert wird unten in der festen Leiste.
@@ -180,6 +181,7 @@ function ApiKey() {
 }
 
 export default function Profile({ user, onUpdated, onClose }) {
+  const layerRef = useLayer(true, onClose);
   const [fields, setFields] = useState(null);
   const [name, setName] = useState(user.name || "");
   const [measurements, setMeasurements] = useState(user.measurements || {});
@@ -235,7 +237,12 @@ export default function Profile({ user, onUpdated, onClose }) {
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex flex-col bg-paper"
+      ref={layerRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Profil & Maße"
+      className="fixed inset-0 z-50 flex flex-col bg-paper outline-none"
       initial={{ opacity: 0, x: 40 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 40 }}
@@ -251,7 +258,7 @@ export default function Profile({ user, onUpdated, onClose }) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-lg px-5 pb-6 pt-2">
           {!fields ? (
             <div className="py-24">

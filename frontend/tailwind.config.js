@@ -1,5 +1,9 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  // Hover-Effekte nur auf Geräten mit Maus, sonst bleiben sie auf dem Handy nach dem Antippen hängen
+  future: {
+    hoverOnlyWhenSupported: true,
+  },
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   theme: {
     extend: {

@@ -142,10 +142,10 @@ export default function Chat({ hasWatches = false, hasFragrances = false }) {
             </button>
           )}
         </div>
-        <h2 className={`mt-1 font-display font-semibold leading-none text-ink-900 transition-all ${empty ? "text-[34px]" : "text-[26px]"}`}>Frag deinen Stylisten</h2>
+        <h2 className={`mt-1 font-display font-semibold leading-none text-ink-900 ${empty ? "text-[34px]" : "text-[26px]"}`}>Frag deinen Stylisten</h2>
       </header>
 
-      <div ref={scrollRef} className="rail -mx-5 min-h-0 flex-1 overflow-y-auto px-5">
+      <div ref={scrollRef} className="rail -mx-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5" role="log" aria-live="polite" aria-label="Gespräch mit dem Stylisten">
         {empty ? (
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="pb-4 pt-2">
             <p className="font-display text-[20px] italic leading-snug text-ink-700">
@@ -185,7 +185,7 @@ export default function Chat({ hasWatches = false, hasFragrances = false }) {
             {loading && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 <p className="label-caps mb-1.5 text-muted">Vesti</p>
-                <div className="flex items-center gap-1.5 py-1.5" aria-label="Vesti schreibt">
+                <div className="flex items-center gap-1.5 py-1.5" role="status" aria-label="Vesti schreibt …">
                   {[0, 1, 2].map((d) => (
                     <motion.span key={d} className="h-1.5 w-1.5 rounded-full bg-ink-900" animate={{ opacity: [0.2, 0.9, 0.2] }} transition={{ repeat: Infinity, duration: 1.2, delay: d * 0.18 }} />
                   ))}
@@ -203,14 +203,14 @@ export default function Chat({ hasWatches = false, hasFragrances = false }) {
           {image && (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} className="relative mb-2 inline-block">
               <img src={image.url} alt="Ausgewähltes Foto" className="h-20 w-20 rounded-[14px] bg-[#efede8] object-contain" />
-              <button onClick={() => setImage(null)} aria-label="Foto entfernen" className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-paper">
+              <button onClick={() => setImage(null)} aria-label="Foto entfernen" className="hit absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-paper">
                 <X size={13} />
               </button>
             </motion.div>
           )}
         </AnimatePresence>
         <div className="flex items-end gap-1.5 rounded-[24px] border border-hairline bg-[#fbfaf7] py-1.5 pl-1.5 pr-1.5 transition focus-within:border-ink-900/30">
-          <button onClick={() => fileRef.current?.click()} aria-label="Foto anhängen" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-ink-700 hover:bg-linen">
+          <button onClick={() => fileRef.current?.click()} aria-label="Foto anhängen" className="hit flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-ink-700 hover:bg-linen">
             <ImagePlus size={18} strokeWidth={1.7} />
           </button>
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickImage} />
@@ -223,16 +223,20 @@ export default function Chat({ hasWatches = false, hasFragrances = false }) {
               e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              // Am Rechner schickt Enter ab (Umschalt+Enter = neue Zeile). Am Handy macht Enter eine
+              // neue Zeile, abgeschickt wird mit dem Knopf.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
                 e.preventDefault();
                 send();
               }
             }}
             rows={1}
+            aria-label="Nachricht an den Stylisten"
+            enterKeyHint="enter"
             placeholder="Frag deinen Stylisten …"
             className="min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[16px] leading-6 text-ink-900 outline-none placeholder:text-muted/60"
           />
-          <button onClick={() => send()} disabled={loading || (!input.trim() && !image)} aria-label="Senden" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-ink-900 text-paper transition disabled:opacity-20">
+          <button onClick={() => send()} disabled={loading || (!input.trim() && !image)} aria-label="Senden" className="hit flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-ink-900 text-paper transition disabled:opacity-20">
             <ArrowUp size={18} />
           </button>
         </div>

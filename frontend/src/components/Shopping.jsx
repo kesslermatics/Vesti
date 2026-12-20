@@ -310,7 +310,7 @@ function FitCheck({ lookup, useAiImages, onOpen }) {
             onChange={(e) => setText(e.target.value)}
             rows={6}
             placeholder="Name, Material, Maße, Größen, Beschreibung …"
-            className="mt-2 w-full resize-none rounded-[18px] border border-hairline bg-[#fbfaf7] px-4 py-3 text-[15px] leading-relaxed text-ink-900 outline-none transition placeholder:text-muted/60 focus:border-ink-900/40"
+            className="mt-2 w-full resize-none rounded-[18px] border border-hairline bg-[#fbfaf7] px-4 py-3 text-[16px] leading-relaxed text-ink-900 outline-none transition placeholder:text-muted/60 focus:border-ink-900/40"
           />
         </label>
 

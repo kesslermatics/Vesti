@@ -12,7 +12,7 @@ function SectionTitle({ title, count, onAll }) {
         <span className="ml-2 align-top font-sans text-[12px] font-medium tabular-nums text-muted">{count}</span>
       </h2>
       {onAll && (
-        <button onClick={onAll} className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap pb-0.5 text-[12.5px] font-medium text-ink-700 hover:text-ink-900">
+        <button onClick={onAll} className="hit flex flex-shrink-0 items-center gap-1 whitespace-nowrap pb-0.5 text-[12.5px] font-medium text-ink-700 hover:text-ink-900">
           Alle ansehen <ArrowRight size={14} />
         </button>
       )}

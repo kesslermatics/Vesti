@@ -69,7 +69,10 @@ export default function BrandField({ label = "Marke", value, onChange, mine = []
               setOpen(true);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setOpen(false);
+              if (e.key === "Escape" && open) {
+                e.preventDefault(); // nur die Vorschläge schließen, nicht die ganze Seite
+                setOpen(false);
+              }
               if (e.key === "Enter") {
                 e.preventDefault();
                 // Erste Übereinstimmung übernehmen, sonst Freitext behalten

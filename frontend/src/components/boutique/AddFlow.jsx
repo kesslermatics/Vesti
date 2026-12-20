@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Camera, Check, Images, Loader2, RefreshCw, Sparkles, X } from "lucide-react";
+import { useLayer } from "../layers";
 
 // Der Hinzufügen-Ablauf wie eine Annahme in der Boutique: Fotos auflegen, Vesti sieht sich das
 // Stück an, du prüfst das Etikett, dann wandert es in den Schrank. Gemeinsam für Kleidung,
@@ -54,11 +55,17 @@ export function useImagePicker() {
 /** Rahmen: Kopf mit Titel und den drei Schritten, Inhalt, Fußleiste mit der Hauptaktion. */
 export function AddShell({ open, title, step, onClose, error, footer, children }) {
   const index = step === "capture" ? 0 : step === "analyzing" ? 1 : 2;
+  const layerRef = useLayer(open, onClose);
   return (
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 flex flex-col bg-paper"
+          ref={layerRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          className="fixed inset-0 z-50 flex flex-col bg-paper outline-none"
           initial={{ opacity: 0, y: 28 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 28 }}
@@ -90,7 +97,7 @@ export function AddShell({ open, title, step, onClose, error, footer, children }
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto max-w-lg px-5 pb-8 pt-3">
               <AnimatePresence>
                 {error && (
@@ -203,7 +210,7 @@ export function CaptureStep({ picker, intro, slots, hint, onHint, hintPlaceholde
               value={hint}
               onChange={(e) => onHint(e.target.value)}
               placeholder={hintPlaceholder}
-              className="mt-1 w-full border-b border-ink-900/30 bg-transparent py-2 text-[15px] text-ink-900 outline-none placeholder:text-muted/60 focus:border-ink-900"
+              className="mt-1 w-full border-b border-ink-900/30 bg-transparent py-2 text-[16px] text-ink-900 outline-none placeholder:text-muted/60 focus:border-ink-900"
             />
           </motion.label>
         )}

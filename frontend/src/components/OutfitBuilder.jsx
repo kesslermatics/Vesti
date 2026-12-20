@@ -23,6 +23,8 @@ import FlatLay, { layerSort } from "./boutique/FlatLay";
 import { pickThumb } from "./boutique/GarmentCard";
 import ScoreRing from "./boutique/ScoreRing";
 import PinnedPhoto from "./boutique/PinnedPhoto";
+import { confirmDialog } from "./ConfirmDialog";
+import { useLayer } from "./layers";
 
 const WEATHER = ["warm und sonnig", "angenehm", "kühl", "kalt", "regnerisch"];
 const nameOf = (entry) => {
@@ -33,11 +35,17 @@ const nameOf = (entry) => {
 
 // ── Das Urteil des Stylisten ─────────────────────────────────────────
 function RatingSheet({ rating, onClose }) {
+  const layerRef = useLayer(true, onClose);
   return createPortal(
     <motion.div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <div className="absolute inset-0 bg-ink-900/35 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink-900/35 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
       <motion.div
-        className="relative max-h-[86vh] w-full overflow-y-auto rounded-t-[28px] bg-[#fbfaf7] p-6 sm:max-w-md sm:rounded-[28px]"
+        ref={layerRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Urteil des Stylisten"
+        className="relative max-h-[86dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] outline-none bg-[#fbfaf7] p-6 sm:max-w-md sm:rounded-[28px]"
         style={{ paddingBottom: "max(env(safe-area-inset-bottom), 1.5rem)" }}
         initial={{ y: 40 }}
         animate={{ y: 0 }}
@@ -81,6 +89,7 @@ function RatingSheet({ rating, onClose }) {
 
 // ── Teile aus der Garderobe wählen ───────────────────────────────────
 function ItemPickerSheet({ open, onClose, items, selectedIds, onToggle, useAiImages }) {
+  const layerRef = useLayer(open, onClose);
   const [q, setQ] = useState("");
   useEffect(() => { if (open) setQ(""); }, [open]);
   const filtered = q.trim()
@@ -94,7 +103,12 @@ function ItemPickerSheet({ open, onClose, items, selectedIds, onToggle, useAiIma
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[70] flex flex-col bg-paper"
+          ref={layerRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Teile wählen"
+          className="fixed inset-0 z-[70] flex flex-col bg-paper outline-none"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
           initial={{ y: "100%" }}
           animate={{ y: 0 }}
@@ -112,7 +126,7 @@ function ItemPickerSheet({ open, onClose, items, selectedIds, onToggle, useAiIma
               <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Farbe, Kategorie, Marke …" className="min-w-0 flex-1 bg-transparent text-[16px] text-ink-900 placeholder:text-muted/70 outline-none [&::-webkit-search-cancel-button]:appearance-none" />
             </label>
           </div>
-          <div className="flex-1 overflow-y-auto px-5 pb-4">
+          <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-4">
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
               {filtered.map((item) => {
                 const on = selectedIds.includes(item.id);
@@ -330,7 +344,7 @@ export default function OutfitBuilder({
   }
 
   async function remove() {
-    if (!savedId || !confirm(`„${title || "Dieser Look"}“ wirklich löschen?`)) return;
+    if (!savedId || !(await confirmDialog({ title: `„${title || "Dieser Look"}“ löschen?`, confirmLabel: "Löschen" }))) return;
     setDeleting(true);
     try {
       await api.deleteSavedOutfit(savedId);
@@ -344,13 +358,19 @@ export default function OutfitBuilder({
   }
 
   const editing = Boolean(prefill?._editId);
+  const layerRef = useLayer(open, onClose);
 
   return (
     <>
       <AnimatePresence>
         {open && (
           <motion.div
-            className="fixed inset-0 z-50 flex flex-col bg-paper"
+            ref={layerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label={editing ? "Look bearbeiten" : "Neuer Look"}
+            className="fixed inset-0 z-50 flex flex-col bg-paper outline-none"
             initial={{ opacity: 0, x: 40 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 40 }}
@@ -369,7 +389,7 @@ export default function OutfitBuilder({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto overscroll-contain">
               <div className="mx-auto max-w-lg space-y-9 px-5 pb-6 pt-2">
                 {error && <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
 

@@ -641,7 +641,7 @@ export function AccessoryFields({ data, update, meta, brands }) {
             <span className="mt-1 block text-[15px] text-ink-900">{data.authenticity_card ? "Zertifikat vorhanden" : "Keine Papiere"}</span>
           </span>
           <span className={`relative mb-0.5 h-6 w-10 flex-shrink-0 rounded-full transition ${data.authenticity_card ? "bg-ink-900" : "bg-hairline"}`}>
-            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-paper shadow transition-all ${data.authenticity_card ? "left-[18px]" : "left-0.5"}`} />
+            <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-paper shadow transition-transform ${data.authenticity_card ? "translate-x-4" : ""}`} />
           </span>
         </button>
         <DateField

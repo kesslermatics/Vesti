@@ -10,6 +10,8 @@ import BrandField from "./BrandField";
 import Picker from "./boutique/Picker";
 import freshImages from "./boutique/freshImages";
 import PinnedPhoto from "./boutique/PinnedPhoto";
+import { confirmDialog } from "./ConfirmDialog";
+import { useLayer } from "./layers";
 
 // ── Bezeichnungen für die Detail-Schlüssel der KI ─────────────────────
 const DETAIL_LABELS = {
@@ -67,14 +69,17 @@ export function Gallery({ item }) {
       <div className="mt-3 flex items-center justify-between">
         <p className="label-caps text-muted">{slides[active]?.studio ? "Studio" : "Eigenes Foto"}</p>
         {slides.length > 1 && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {slides.map((slide, i) => (
               <button
                 key={slide.full}
                 onClick={() => go(i)}
-                aria-label={`Bild ${i + 1}`}
-                className={`h-1.5 rounded-full transition-all ${i === active ? "w-5 bg-ink-900" : "w-1.5 bg-ink-900/20"}`}
-              />
+                aria-label={`Bild ${i + 1} von ${slides.length}`}
+                aria-current={i === active ? "true" : undefined}
+                className="hit flex h-6 items-center"
+              >
+                <span className={`block h-1.5 rounded-full transition-[width,background-color] duration-300 ${i === active ? "w-5 bg-ink-900" : "w-1.5 bg-ink-900/20"}`} />
+              </button>
             ))}
           </div>
         )}
@@ -102,11 +107,11 @@ function HangTag({ rows, quantity, onQuantity, qtyBusy }) {
           <div className="flex items-center justify-between gap-4 pt-3">
             <dt className="label-caps text-muted">Im Schrank</dt>
             <dd className="flex items-center gap-1">
-              <button onClick={() => onQuantity(-1)} disabled={qtyBusy || quantity <= 1} aria-label="Eins weniger" className="flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-ink-900 disabled:opacity-30">
+              <button onClick={() => onQuantity(-1)} disabled={qtyBusy || quantity <= 1} aria-label="Eins weniger" className="hit flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-ink-900 disabled:opacity-30">
                 <Minus size={14} />
               </button>
               <span className="w-12 text-center text-[14.5px] tabular-nums text-ink-900">{quantity} Stk.</span>
-              <button onClick={() => onQuantity(1)} disabled={qtyBusy} aria-label="Eins mehr" className="flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-ink-900 disabled:opacity-30">
+              <button onClick={() => onQuantity(1)} disabled={qtyBusy} aria-label="Eins mehr" className="hit flex h-8 w-8 items-center justify-center rounded-full border border-hairline text-ink-900 disabled:opacity-30">
                 <Plus size={14} />
               </button>
             </dd>
@@ -140,6 +145,7 @@ export function CareLabel({ care }) {
 }
 
 export function Menu({ open, onClose, entries }) {
+  useLayer(open, onClose, { dialog: false });
   return (
     <>
       {/* Klickfläche zum Schließen: außerhalb der Animation, damit sie sofort verschwindet */}
@@ -296,7 +302,7 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
   }, "Anprobe fehlgeschlagen.");
 
   async function remove() {
-    if (!confirm(`„${item.name || item.category}“ wirklich löschen?`)) return;
+    if (!(await confirmDialog({ title: `„${item.name || item.category}“ löschen?`, text: "Das Teil und seine Fotos verschwinden aus deiner Garderobe.", confirmLabel: "Löschen" }))) return;
     try {
       await api.deleteItem(item.id);
       onDeleted(item.id);
@@ -310,6 +316,8 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
     setEditing(false); setEditData(null); setMenuOpen(false);
     onClose();
   }
+  // Zurück und Escape: erst die Bearbeitung beenden, dann die Seite schließen
+  const layerRef = useLayer(open, editing ? cancelEdit : handleClose);
 
   const working = aiBusy ? (item?.has_ai_image ? "Das Studiofoto wird neu erstellt …" : "Das Studiofoto wird erstellt …")
     : reanalyzeBusy ? "Vesti liest die Fotos neu aus und aktualisiert alle Angaben …"
@@ -342,7 +350,12 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
     <AnimatePresence>
       {open && item && (
         <motion.div
-          className="fixed inset-0 z-50 flex flex-col bg-paper"
+          ref={layerRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={item.name || item.category}
+          className="fixed inset-0 z-50 flex flex-col bg-paper outline-none"
           initial={{ opacity: 0, x: 40 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 40 }}
@@ -394,7 +407,7 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
           <Menu open={menuOpen} onClose={() => setMenuOpen(false)} entries={menu} />
           <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={addImages} />
 
-          <div ref={scrollRef} className="flex-1 overflow-y-auto">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto max-w-lg px-5 pb-10 pt-2">
               {error && <p className="mb-4 rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
 
@@ -477,7 +490,7 @@ export default function ItemDetail({ item, meta, onClose, onDeleted, onUpdated, 
                         <Picker label="Anlass" value={occasion} onChange={setOccasion} options={meta.occasions} placeholder="Egal" emptyLabel="Egal" />
                         <label className="block">
                           <span className="label-caps text-muted">Wunsch</span>
-                          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. wird abends kühl, eher dezent" className="mt-1 w-full border-b border-ink-900/30 bg-transparent py-2 text-[15px] text-ink-900 placeholder:text-muted/60 outline-none focus:border-ink-900" />
+                          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. wird abends kühl, eher dezent" className="mt-1 w-full border-b border-ink-900/30 bg-transparent py-2 text-[16px] text-ink-900 placeholder:text-muted/60 outline-none focus:border-ink-900" />
                         </label>
                         <button onClick={getRecommendation} disabled={loading} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper disabled:opacity-60">
                           {loading ? <><Loader2 size={17} className="animate-spin" /> Dein Stylist stellt zusammen …</> : <><Shirt size={17} /> Outfit vorschlagen</>}

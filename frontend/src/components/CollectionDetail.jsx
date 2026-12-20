@@ -5,6 +5,8 @@ import { api } from "../api";
 import { AccessoryFields, FillLevelSlider, FragranceFields, WatchFields } from "./CollectionForm";
 import { Gallery, Menu, fadeUp } from "./ItemDetail";
 import FragranceNotes from "./FragranceNotes";
+import { confirmDialog } from "./ConfirmDialog";
+import { useLayer } from "./layers";
 import { SkinFeel, WhenToWear } from "./FragranceWear";
 
 // Die Produktseiten für Uhren, Düfte und Accessoires – im selben Aufbau wie die Kleidung:
@@ -126,6 +128,8 @@ function ProductPage({
   const scrollRef = useRef(null);
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [entry.id, editing]);
+  // Zurück und Escape: erst die Bearbeitung beenden, dann die Seite schließen
+  const layerRef = useLayer(true, editing ? () => setEditing(false) : onClose);
 
   function startEdit() {
     setDraft({ ...entry });
@@ -154,7 +158,7 @@ function ProductPage({
   }
 
   async function remove() {
-    if (!confirm(`„${title}“ wirklich aus der Sammlung entfernen?`)) return;
+    if (!(await confirmDialog({ title: `„${title}“ aus der Sammlung entfernen?`, confirmLabel: "Entfernen" }))) return;
     try {
       await onDeleteEntry();
       onDeleted(entry.id);
@@ -175,7 +179,12 @@ function ProductPage({
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex flex-col bg-paper"
+      ref={layerRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-50 flex flex-col bg-paper outline-none"
       initial={{ opacity: 0, x: 40 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 40 }}
@@ -222,7 +231,7 @@ function ProductPage({
 
       <Menu open={menuOpen} onClose={() => setMenuOpen(false)} entries={menu} />
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-lg px-5 pb-10 pt-2">
           {error && <p className="mb-4 rounded-2xl bg-clay-500/10 px-4 py-3 text-[13px] text-clay-600">{error}</p>}
 
