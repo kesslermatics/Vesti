@@ -151,11 +151,11 @@ def _extra_thumbnail_url(request: Request, image_id: int) -> str:
 
 
 def _ai_image_url(request: Request, item_id: int) -> str:
-    return str(request.base_url).rstrip("/") + f"/api/items/{item_id}/ai-image"
+    return str(request.base_url).rstrip("/") + f"/api/items/{item_id}/ai-image?v=cut"
 
 
 def _ai_thumbnail_url(request: Request, item_id: int) -> str:
-    return str(request.base_url).rstrip("/") + f"/api/items/{item_id}/ai-thumbnail"
+    return str(request.base_url).rstrip("/") + f"/api/items/{item_id}/ai-thumbnail?v=cut"
 
 
 def _to_out(request: Request, item: models.ClothingItem) -> ItemOut:
@@ -224,8 +224,8 @@ def _to_recommended_watch(
     )
     if watch.has_ai_image:
         out.has_ai_image = True
-        out.ai_image_url = f"{base}/api/watches/{watch.id}/ai-image"
-        out.ai_thumbnail_url = f"{base}/api/watches/{watch.id}/ai-thumbnail"
+        out.ai_image_url = f"{base}/api/watches/{watch.id}/ai-image?v=cut"
+        out.ai_thumbnail_url = f"{base}/api/watches/{watch.id}/ai-thumbnail?v=cut"
     return out
 
 
@@ -254,8 +254,8 @@ def _to_recommended_fragrance(
     )
     if frag.has_ai_image:
         out.has_ai_image = True
-        out.ai_image_url = f"{base}/api/fragrances/{frag.id}/ai-image"
-        out.ai_thumbnail_url = f"{base}/api/fragrances/{frag.id}/ai-thumbnail"
+        out.ai_image_url = f"{base}/api/fragrances/{frag.id}/ai-image?v=cut"
+        out.ai_thumbnail_url = f"{base}/api/fragrances/{frag.id}/ai-thumbnail?v=cut"
     return out
 
 
@@ -284,8 +284,8 @@ def _to_recommended_accessory(
     )
     if acc.has_ai_image:
         out.has_ai_image = True
-        out.ai_image_url = f"{base}/api/accessories/{acc.id}/ai-image"
-        out.ai_thumbnail_url = f"{base}/api/accessories/{acc.id}/ai-thumbnail"
+        out.ai_image_url = f"{base}/api/accessories/{acc.id}/ai-image?v=cut"
+        out.ai_thumbnail_url = f"{base}/api/accessories/{acc.id}/ai-thumbnail?v=cut"
     return out
 
 

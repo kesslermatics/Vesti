@@ -208,8 +208,8 @@ def _watch_out(request: Request, watch: models.Watch, wrist: float | None = None
     ]
     if watch.has_ai_image:
         out.has_ai_image = True
-        out.ai_image_url = f"{base}/api/watches/{watch.id}/ai-image"
-        out.ai_thumbnail_url = f"{base}/api/watches/{watch.id}/ai-thumbnail"
+        out.ai_image_url = f"{base}/api/watches/{watch.id}/ai-image?v=cut"
+        out.ai_thumbnail_url = f"{base}/api/watches/{watch.id}/ai-thumbnail?v=cut"
 
     # Rechnerische Zusatzinfos
     due = service_due_date(_watch_dict(watch))
@@ -233,8 +233,8 @@ def _fragrance_out(request: Request, frag: models.Fragrance) -> FragranceOut:
     ]
     if frag.has_ai_image:
         out.has_ai_image = True
-        out.ai_image_url = f"{base}/api/fragrances/{frag.id}/ai-image"
-        out.ai_thumbnail_url = f"{base}/api/fragrances/{frag.id}/ai-thumbnail"
+        out.ai_image_url = f"{base}/api/fragrances/{frag.id}/ai-image?v=cut"
+        out.ai_thumbnail_url = f"{base}/api/fragrances/{frag.id}/ai-thumbnail?v=cut"
 
     expires = expiry_date(_fragrance_dict(frag))
     if expires:
@@ -1462,8 +1462,8 @@ def _accessory_out(request: Request, acc: models.Accessory) -> AccessoryOut:
     ]
     if acc.has_ai_image:
         out.has_ai_image = True
-        out.ai_image_url = f"{base}/api/accessories/{acc.id}/ai-image"
-        out.ai_thumbnail_url = f"{base}/api/accessories/{acc.id}/ai-thumbnail"
+        out.ai_image_url = f"{base}/api/accessories/{acc.id}/ai-image?v=cut"
+        out.ai_thumbnail_url = f"{base}/api/accessories/{acc.id}/ai-thumbnail?v=cut"
     return out
 
 

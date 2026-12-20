@@ -115,12 +115,12 @@ def mcp_clothing(
 
         has_ai = bool(it.has_ai_image)
         image_url = (
-            f"{base}/api/items/{it.id}/ai-image"
+            f"{base}/api/items/{it.id}/ai-image?v=cut"
             if has_ai
             else f"{base}/api/items/{it.id}/image"
         )
         thumbnail_url = (
-            f"{base}/api/items/{it.id}/ai-thumbnail"
+            f"{base}/api/items/{it.id}/ai-thumbnail?v=cut"
             if has_ai
             else f"{base}/api/items/{it.id}/thumbnail"
         )
@@ -191,8 +191,8 @@ def mcp_watches(
             continue
         wid = w["id"]
         has_ai = bool(w.get("has_ai_image"))
-        w["image_url"] = f"{base}/api/watches/{wid}/ai-image" if has_ai else f"{base}/api/watches/{wid}/image"
-        w["thumbnail_url"] = f"{base}/api/watches/{wid}/ai-thumbnail" if has_ai else f"{base}/api/watches/{wid}/thumbnail"
+        w["image_url"] = f"{base}/api/watches/{wid}/ai-image?v=cut" if has_ai else f"{base}/api/watches/{wid}/image"
+        w["thumbnail_url"] = f"{base}/api/watches/{wid}/ai-thumbnail?v=cut" if has_ai else f"{base}/api/watches/{wid}/thumbnail"
         result.append(w)
 
     return result
@@ -247,8 +247,8 @@ def mcp_fragrances(
             continue
         fid = f["id"]
         has_ai = bool(f.get("has_ai_image"))
-        f["image_url"] = f"{base}/api/fragrances/{fid}/ai-image" if has_ai else f"{base}/api/fragrances/{fid}/image"
-        f["thumbnail_url"] = f"{base}/api/fragrances/{fid}/ai-thumbnail" if has_ai else f"{base}/api/fragrances/{fid}/thumbnail"
+        f["image_url"] = f"{base}/api/fragrances/{fid}/ai-image?v=cut" if has_ai else f"{base}/api/fragrances/{fid}/image"
+        f["thumbnail_url"] = f"{base}/api/fragrances/{fid}/ai-thumbnail?v=cut" if has_ai else f"{base}/api/fragrances/{fid}/thumbnail"
         result.append(f)
 
     return result
@@ -296,8 +296,8 @@ def mcp_accessories(
             continue
         aid = a["id"]
         has_ai = bool(a.get("has_ai_image"))
-        a["image_url"] = f"{base}/api/accessories/{aid}/ai-image" if has_ai else f"{base}/api/accessories/{aid}/image"
-        a["thumbnail_url"] = f"{base}/api/accessories/{aid}/ai-thumbnail" if has_ai else f"{base}/api/accessories/{aid}/thumbnail"
+        a["image_url"] = f"{base}/api/accessories/{aid}/ai-image?v=cut" if has_ai else f"{base}/api/accessories/{aid}/image"
+        a["thumbnail_url"] = f"{base}/api/accessories/{aid}/ai-thumbnail?v=cut" if has_ai else f"{base}/api/accessories/{aid}/thumbnail"
         result.append(a)
 
     return result

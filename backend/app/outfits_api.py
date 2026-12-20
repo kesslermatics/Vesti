@@ -36,8 +36,8 @@ def _resolve_item(db: Session, item_id: int, request: Request) -> dict[str, Any]
         "brand": item.brand,
         "image_url": f"{base}/api/items/{item.id}/image",
         "thumbnail_url": f"{base}/api/items/{item.id}/thumbnail",
-        "ai_image_url": f"{base}/api/items/{item.id}/ai-image" if item.has_ai_image else "",
-        "ai_thumbnail_url": f"{base}/api/items/{item.id}/ai-thumbnail" if item.has_ai_image else "",
+        "ai_image_url": f"{base}/api/items/{item.id}/ai-image?v=cut" if item.has_ai_image else "",
+        "ai_thumbnail_url": f"{base}/api/items/{item.id}/ai-thumbnail?v=cut" if item.has_ai_image else "",
         "has_ai_image": bool(item.has_ai_image),
     }
 
@@ -56,7 +56,7 @@ def _resolve_watch(db: Session, watch_id: int | None, request: Request) -> dict[
         "brand": w.brand,
         "model": w.model,
         "thumbnail_url": f"{base}/api/watches/{w.id}/thumbnail",
-        "ai_thumbnail_url": f"{base}/api/watches/{w.id}/ai-thumbnail" if has_ai else "",
+        "ai_thumbnail_url": f"{base}/api/watches/{w.id}/ai-thumbnail?v=cut" if has_ai else "",
         "has_ai_image": has_ai,
     }
 
@@ -74,7 +74,7 @@ def _resolve_fragrance(db: Session, frag_id: int | None, request: Request) -> di
         "name": f.name,
         "brand": f.brand,
         "thumbnail_url": f"{base}/api/fragrances/{f.id}/thumbnail",
-        "ai_thumbnail_url": f"{base}/api/fragrances/{f.id}/ai-thumbnail" if has_ai else "",
+        "ai_thumbnail_url": f"{base}/api/fragrances/{f.id}/ai-thumbnail?v=cut" if has_ai else "",
         "has_ai_image": has_ai,
     }
 
@@ -93,7 +93,7 @@ def _resolve_accessory(db: Session, acc_id: int | None, request: Request) -> dic
         "type": a.type,
         "brand": a.brand,
         "thumbnail_url": f"{base}/api/accessories/{a.id}/thumbnail",
-        "ai_thumbnail_url": f"{base}/api/accessories/{a.id}/ai-thumbnail" if has_ai else "",
+        "ai_thumbnail_url": f"{base}/api/accessories/{a.id}/ai-thumbnail?v=cut" if has_ai else "",
         "has_ai_image": has_ai,
     }
 
