@@ -89,7 +89,7 @@ export default function SavedPieces({ sp, kind, kindLabel }) {
         {elsewhere > 0 && <span className="text-[12px] text-muted">{elsewhere} in anderen Bereichen</span>}
       </div>
       <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
-        Teile aus deinen Videos. Findest du ein passendes Stück, setz es oben auf die Wunschliste und nimm es hier heraus.
+        Teile aus deinen Videos und Bildern. Findest du ein passendes Stück, setz es oben auf die Wunschliste und nimm es hier heraus.
       </p>
       {shown.length > 0 ? (
         <ul className="mt-1 divide-y divide-hairline">

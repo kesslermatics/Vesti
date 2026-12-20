@@ -171,9 +171,12 @@ export const api = {
     return handle(await fetch(`${BASE}/api/scans/${id}`, { headers: authHeaders() }));
   },
 
-  async uploadScan(file) {
+  /** Ein Video oder mehrere Bilder (werden ein gemeinsames Ergebnis). */
+  async uploadScan(files) {
     const form = new FormData();
-    form.append("video", file);
+    const video = files.find((f) => f.type.startsWith("video/"));
+    if (video) form.append("video", video);
+    else files.forEach((f) => form.append("images", f));
     return handle(await fetch(`${BASE}/api/scans`, { method: "POST", headers: authHeaders(), body: form }));
   },
 

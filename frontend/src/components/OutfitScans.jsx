@@ -6,7 +6,8 @@ import { useLayer } from "./layers";
 import { confirmDialog } from "./ConfirmDialog";
 import { imageBox, pickThumb } from "./boutique/GarmentCard";
 
-// Outfits aus Videos: eine Bildschirmaufnahme eines Reels hochladen, Vesti zerlegt sie in Outfits
+// Outfits aus Videos und Bildern: eine Bildschirmaufnahme eines Reels oder Screenshots/Fotos
+// hochladen (Bilder überspringen das Schneiden), Vesti zerlegt sie in Outfits
 // und jedes Outfit in seine Teile. Pro Outfit links das Standbild, rechts die Teile; jedes Teil
 // kommt mit einem Tipp auf die Merkliste (mit seinen Angaben und dem Ausschnitt als Bild).
 
@@ -21,6 +22,8 @@ const STEPS = [
 const formatTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const formatCents = (usd) => `${(usd * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} Cent`;
 const processing = (scan) => scan.status === "reading" || scan.status === "analyzing";
+const fromImages = (scan) => scan?.stats?.source === "images";
+const MAX_IMAGES = 30;
 
 // ── Passt zu etwas, das ich schon habe? Gleiche Kategorie und verwandte Farbe ──
 
@@ -59,9 +62,12 @@ function useOwnedLookup({ items, accessories }) {
 
 function Pipeline({ scan }) {
   const active = scan.status === "reading" ? 1 : scan.status === "analyzing" ? 2 : 3;
+  const steps = fromImages(scan)
+    ? [{ id: "upload", label: "Bilder hochgeladen" }, { id: "reading", label: "Bilder vorbereiten" }, ...STEPS.slice(2)]
+    : STEPS;
   return (
     <ol className="space-y-4">
-      {STEPS.map((step, i) => {
+      {steps.map((step, i) => {
         const done = i < active;
         const current = i === active;
         return (
@@ -163,7 +169,7 @@ function ScanView({ scan, open, onClose, onChange, onDelete, sp, owned, useAiIma
           <div className="sticky top-0 z-10 border-b border-hairline bg-paper/90 backdrop-blur-md" style={{ paddingTop: "max(env(safe-area-inset-top), 0.5rem)" }}>
             <div className="mx-auto flex max-w-3xl items-center gap-2 px-5 py-1.5">
               <div className="min-w-0 flex-1">
-                <p className="label-caps text-muted">Outfits aus einem Video</p>
+                <p className="label-caps text-muted">{fromImages(scan) ? "Outfits aus Bildern" : "Outfits aus einem Video"}</p>
                 <h2 className="truncate font-display text-[22px] font-semibold leading-tight text-ink-900">{scan.title}</h2>
               </div>
               {!processing(scan) && (
@@ -181,7 +187,9 @@ function ScanView({ scan, open, onClose, onChange, onDelete, sp, owned, useAiIma
             {processing(scan) && (
               <div className="space-y-6">
                 <p className="font-display text-[19px] italic leading-snug text-ink-700">
-                  Vesti zerlegt das Video in Einstellungen und sieht sich jedes Outfit an. Das dauert meist unter einer Minute; du kannst das Fenster schließen.
+                  {fromImages(scan)
+                    ? "Vesti sieht sich jedes Bild an und zerlegt jedes Outfit in seine Teile. Das dauert meist unter einer Minute; du kannst das Fenster schließen."
+                    : "Vesti zerlegt das Video in Einstellungen und sieht sich jedes Outfit an. Das dauert meist unter einer Minute; du kannst das Fenster schließen."}
                 </p>
                 <Pipeline scan={scan} />
               </div>
@@ -197,12 +205,13 @@ function ScanView({ scan, open, onClose, onChange, onDelete, sp, owned, useAiIma
             {scan.status === "done" && (
               <>
                 <p className="text-[13px] text-muted">
-                  {scan.outfit_count} Outfits · {scan.piece_count} Teile · aus {stats.seconds ?? "?"} s Video
+                  {scan.outfit_count} Outfits · {scan.piece_count} Teile ·{" "}
+                  {fromImages(scan) ? (stats.images === 1 ? "aus 1 Bild" : `aus ${stats.images} Bildern`) : `aus ${stats.seconds ?? "?"} s Video`}
                   {scan.cost ? ` · ${formatCents(scan.cost)}` : ""}
                 </p>
                 {error && <p className="mt-3 rounded-2xl bg-clay-500/10 px-4 py-3 text-[13.5px] text-clay-600">{error}</p>}
                 {scan.outfit_count === 0 && (
-                  <p className="mt-6 font-display text-[18px] italic text-ink-700">In diesem Video hat Vesti keine Outfits erkannt.</p>
+                  <p className="mt-6 font-display text-[18px] italic text-ink-700">Hier hat Vesti keine Outfits erkannt.</p>
                 )}
                 <ol className="mt-4 divide-y divide-hairline">
                   {(scan.outfits || []).map((outfit, oi) => {
@@ -303,13 +312,23 @@ export default function OutfitScans({ sp, items = [], accessories = [], useAiIma
   }, [selected]);
 
   async function upload(e) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
+    const videos = files.filter((f) => f.type.startsWith("video/"));
+    const images = files.filter((f) => !f.type.startsWith("video/"));
+    if (videos.length > 1 || (videos.length && images.length)) {
+      setError("Lade ein Video allein hoch, oder nur Bilder.");
+      return;
+    }
+    if (images.length > MAX_IMAGES) {
+      setError(`Höchstens ${MAX_IMAGES} Bilder auf einmal.`);
+      return;
+    }
     setError("");
     setUploading(true);
     try {
-      const scan = await api.uploadScan(file);
+      const scan = await api.uploadScan(videos.length ? videos : images);
       setScans((list) => [scan, ...list]);
       setOpenId(scan.id);
     } catch (err) {
@@ -333,11 +352,11 @@ export default function OutfitScans({ sp, items = [], accessories = [], useAiIma
   return (
     <section>
       <header className="mb-4">
-        <p className="label-caps text-muted">Outfits aus Videos</p>
+        <p className="label-caps text-muted">Outfits aus Videos und Bildern</p>
         <h2 className="mt-1 font-display text-[28px] font-semibold leading-none text-ink-900">Inspiration auslesen</h2>
       </header>
       <p className="text-[14.5px] leading-relaxed text-ink-800">
-        Nimm ein Reel per Bildschirmaufnahme auf und lade das Video hier hoch. Vesti zerlegt es in seine Outfits und jedes Outfit in seine Teile; was dir gefällt, legst du mit einem Tipp auf die Merkliste.
+        Lade ein Video hoch (etwa ein Reel als Bildschirmaufnahme) oder Bilder wie Screenshots und Fotos. Vesti zerlegt sie in ihre Outfits und jedes Outfit in seine Teile; was dir gefällt, legst du mit einem Tipp auf die Merkliste.
       </p>
 
       <button
@@ -345,9 +364,9 @@ export default function OutfitScans({ sp, items = [], accessories = [], useAiIma
         disabled={uploading}
         className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink-900 text-[14px] font-medium text-ink-900 disabled:opacity-60"
       >
-        {uploading ? <><Loader2 size={16} className="animate-spin" /> Lädt hoch …</> : <><Upload size={16} /> Video hochladen</>}
+        {uploading ? <><Loader2 size={16} className="animate-spin" /> Lädt hoch …</> : <><Upload size={16} /> Video oder Bilder hochladen</>}
       </button>
-      <input ref={fileRef} type="file" accept="video/*" className="hidden" onChange={upload} />
+      <input ref={fileRef} type="file" accept="video/*,image/*" multiple className="hidden" onChange={upload} />
       {error && <p className="mt-3 rounded-2xl bg-clay-500/10 px-4 py-3 text-[13.5px] text-clay-600">{error}</p>}
 
       {scans.length > 0 && (
@@ -367,7 +386,7 @@ export default function OutfitScans({ sp, items = [], accessories = [], useAiIma
               </span>
               <span className="mt-1.5 block truncate text-[13px] font-medium text-ink-900">{scan.title}</span>
               <span className="block truncate text-[11.5px] text-muted">
-                {processing(scan) ? "wird gelesen …" : scan.status === "error" ? "fehlgeschlagen" : `${scan.outfit_count} Outfits`}
+                {processing(scan) ? "wird gelesen …" : scan.status === "error" ? "fehlgeschlagen" : scan.outfit_count === 1 ? "1 Outfit" : `${scan.outfit_count} Outfits`}
               </span>
             </button>
           ))}

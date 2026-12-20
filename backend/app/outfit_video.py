@@ -1,4 +1,6 @@
-"""Outfits aus einem Video lesen (z. B. Bildschirmaufnahme eines Reels).
+"""Outfits aus einem Video oder aus Bildern lesen (z. B. Bildschirmaufnahme eines Reels, Screenshots).
+
+Bilder überspringen Schritt 1 und 2: jedes Bild ist direkt ein Standbild (shots_from_images).
 
 Pipeline:
 1. Schnitte finden: höchstens 12 Bilder pro Sekunde werden auf eine kleine Signatur verkleinert.
@@ -143,6 +145,28 @@ def find_shots(path: str) -> tuple[list[Shot], dict]:
     return unique[:MAX_SHOTS], stats
 
 
+MAX_IMAGES = 30            # Bilder pro Upload
+
+
+def shots_from_images(paths: list[str]) -> tuple[list[Shot], dict]:
+    """Jedes Bild wird ein Standbild. Unlesbare Dateien werden übersprungen."""
+    from PIL import ImageOps
+
+    shots: list[Shot] = []
+    skipped = 0
+    for path in paths[:MAX_IMAGES]:
+        try:
+            with Image.open(path) as src:
+                img = ImageOps.exif_transpose(src).convert("RGB")
+        except Exception:  # noqa: BLE001 - z. B. HEIC ohne Umwandlung
+            skipped += 1
+            continue
+        img.thumbnail((FRAME_LONG_SIDE, FRAME_LONG_SIDE), Image.Resampling.LANCZOS)
+        sig = np.asarray(img.resize(SIG_SIZE, Image.Resampling.BILINEAR), dtype=np.float32)
+        shots.append(Shot(start=0.0, data=_to_jpeg(img), sig=sig, times=[]))
+    return shots, {"source": "images", "images": len(shots), "skipped": skipped, "unique": len(shots)}
+
+
 # ══════════════════════════════════════════════════════════════
 #  Outfits erkennen
 # ══════════════════════════════════════════════════════════════
@@ -174,11 +198,12 @@ def _prompt(first: int, last: int) -> str:
     from .accessories import ACCESSORY_TYPES
     from .categories import CATEGORIES
 
-    return f"""Du bist ein erfahrener Modeexperte. Du siehst Standbilder {first} bis {last} aus einem Outfit-Video,
-je mit ihrer Nummer oben links (vier Standbilder pro Bild, im Raster angeordnet).
+    return f"""Du bist ein erfahrener Modeexperte. Du siehst Standbilder {first} bis {last} aus einem Outfit-Video oder
+Fotos, je mit ihrer Nummer oben links (bis zu vier Standbilder pro Bild, im Raster angeordnet).
 
 1. Fasse Standbilder zusammen, die DASSELBE Outfit zeigen (gleiche Teile, auch bei anderer Pose oder
-   anderem Ausschnitt). Unterscheidet sich ein Teil, ist es ein anderes Outfit.
+   anderem Ausschnitt). Unterscheidet sich ein Teil, ist es ein anderes Outfit. Zeigt ein Standbild
+   mehrere Personen, ist jede Person ein eigenes Outfit (mit derselben Nummer).
 2. Liste für jedes Outfit JEDES sichtbare Teil (Kopfbedeckung, Brille, Oberteil, Mittellage, Jacke, Hose,
    Schuhe, Gürtel, Tasche, Uhr, Schmuck). Nichts erfinden, was nicht zu sehen ist.
 3. Standbilder ohne erkennbares Outfit (Text, Logo, Nahaufnahme ohne Kleidung) weglassen.
@@ -218,7 +243,24 @@ def _call(model: str, grids: list[bytes], prompt: str) -> tuple[dict, dict]:
         "completion_tokens": getattr(usage, "completion_tokens", 0) or 0,
         "cost": float(extra.get("cost") or 0),
     }
-    return openai_service._extract_json(response.choices[0].message.content or "{}"), info
+    return _parse_json(response.choices[0].message.content or ""), info
+
+
+def _parse_json(text: str) -> dict:
+    """Das erste vollständige JSON-Objekt; Reste dahinter (das Modell hängt selten ein
+    zufälliges Zeichen an) und Markdown-Zäune davor werden ignoriert."""
+    import json
+
+    start = text.find("{")
+    if start < 0:
+        return {}
+    try:
+        data, _ = json.JSONDecoder().raw_decode(text[start:])
+        return data if isinstance(data, dict) else {}
+    except ValueError:
+        from . import openai_service
+
+        return openai_service._extract_json(text)
 
 
 def _piece(raw) -> dict | None:
@@ -359,3 +401,42 @@ def crop_piece(shot: Shot, box: list[int] | None, pad: float = 0.06) -> bytes | 
     buf = io.BytesIO()
     crop.save(buf, format="JPEG", quality=86)
     return buf.getvalue()
+
+
+def crop_outfit(shot: Shot, pieces: list[dict], pad: float = 0.08) -> bytes:
+    """Titelbild eines Outfits: der Bereich aller seiner Teile (die Person), im Hochformat 9:16.
+    Zeigt ein Bild mehrere Personen, bekommt so jedes Outfit die richtige. Ohne Rahmen das ganze Bild."""
+    boxes = [p["box"] for p in pieces if p.get("box")]
+    if not boxes:
+        return shot.jpeg()
+    image = shot.image
+    w, h = image.size
+    top = min(b[0] for b in boxes) / 1000 * h
+    left = min(b[1] for b in boxes) / 1000 * w
+    bottom = max(b[2] for b in boxes) / 1000 * h
+    right = max(b[3] for b in boxes) / 1000 * w
+    bw, bh = right - left, bottom - top
+    left, right = left - bw * pad, right + bw * pad
+    top, bottom = top - bh * pad, bottom + bh * pad
+    # Auf 9:16 bringen, damit die Anzeige (Hochformat) nichts mehr abschneidet
+    target = 9 / 16
+    cw, ch = right - left, bottom - top
+    if cw / ch < target:
+        grow = ch * target - cw
+        left, right = left - grow / 2, right + grow / 2
+    else:
+        grow = cw / target - ch
+        top, bottom = top - grow / 2, bottom + grow / 2
+    # In das Bild schieben, wo es geht
+    if left < 0:
+        right, left = right - left, 0
+    if right > w:
+        left, right = max(0, left - (right - w)), w
+    if top < 0:
+        bottom, top = bottom - top, 0
+    if bottom > h:
+        top, bottom = max(0, top - (bottom - h)), h
+    # Fast das ganze Bild: dann lieber das ganze
+    if (right - left) * (bottom - top) > 0.85 * w * h:
+        return shot.jpeg()
+    return _to_jpeg(image.crop((round(left), round(top), round(right), round(bottom))), quality=86)

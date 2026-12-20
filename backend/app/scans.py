@@ -1,4 +1,4 @@
-"""Outfits aus Videos: hochladen, im Hintergrund auslesen (outfit_video.py), Teile auf die Merkliste.
+"""Outfits aus Videos und Bildern: hochladen, im Hintergrund auslesen (outfit_video.py), Teile auf die Merkliste.
 
 Die Merkliste sammelt Teile, die in einem Video gefallen haben (Inspiration). Findet man ein
 passendes Stück im Shop, kommt das auf die Wunschliste und das gemerkte Teil wird entfernt.
@@ -106,18 +106,28 @@ def _set(scan_id: int, **fields) -> None:
         db.commit()
 
 
-def _run(scan_id: int, path: str) -> None:
+def _run(scan_id: int, paths: list[str], source: str) -> None:
     from . import outfit_video as ov
 
     try:
         with _slots:
-            _set(scan_id, status="reading", progress="Sucht die Schnitte im Video")
-            shots, stats = ov.find_shots(path)
-            if not shots:
-                _set(scan_id, status="error", error="In dem Video hat Vesti keine Einstellungen gefunden.", stats=stats)
-                return
-            _set(scan_id, status="analyzing", stats=stats,
-                 progress=f"{stats['unique']} Standbilder, erkennt die Outfits")
+            if source == "images":
+                _set(scan_id, status="reading", progress="Bereitet die Bilder vor")
+                shots, stats = ov.shots_from_images(paths)
+                if not shots:
+                    _set(scan_id, status="error", stats=stats,
+                         error="Die Bilder ließen sich nicht lesen. Am besten als JPEG oder PNG hochladen (Screenshots gehen immer).")
+                    return
+                label = "1 Bild" if len(shots) == 1 else f"{len(shots)} Bilder"
+            else:
+                _set(scan_id, status="reading", progress="Sucht die Schnitte im Video")
+                shots, stats = ov.find_shots(paths[0])
+                stats = {**stats, "source": "video"}
+                if not shots:
+                    _set(scan_id, status="error", error="In dem Video hat Vesti keine Einstellungen gefunden.", stats=stats)
+                    return
+                label = f"{stats['unique']} Standbilder"
+            _set(scan_id, status="analyzing", stats=stats, progress=f"{label}, erkennt die Outfits")
 
             def progress(done: int, total: int) -> None:
                 if total > 1:
@@ -133,7 +143,7 @@ def _run(scan_id: int, path: str) -> None:
             stored: list[dict] = []
             for outfit in outfits:
                 cover_shot = shots[outfit["frames"][0]]
-                cover = models.ScanImage(scan=scan, data=cover_shot.jpeg())
+                cover = models.ScanImage(scan=scan, data=ov.crop_outfit(cover_shot, outfit["pieces"]))
                 db.add(cover)
                 pieces = []
                 for piece in outfit["pieces"]:
@@ -161,10 +171,11 @@ def _run(scan_id: int, path: str) -> None:
         message = "Das Video ließ sich nicht lesen." if "av." in type(exc).__module__ or "Invalid data" in str(exc) else f"Das Auslesen hat nicht geklappt: {exc}"
         _set(scan_id, status="error", error=message[:500], progress="")
     finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        for path in paths:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
 
 
 def resume_stuck() -> None:
@@ -181,38 +192,72 @@ def resume_stuck() -> None:
 # ══════════════════════════════════════════════════════════════
 
 
-@router.post("/api/scans")
-def create_scan(
-    request: Request,
-    video: UploadFile = File(...),
-    title: str = Form(""),
-    db: Session = Depends(get_db),
-    user: models.User = Depends(get_current_user),
-):
-    """Nimmt ein Video an und startet das Auslesen im Hintergrund."""
-    suffix = os.path.splitext(video.filename or "")[1][:8] or ".mp4"
+MAX_IMAGE_UPLOAD = 40 * 1024 * 1024
+
+
+def _spool(upload: UploadFile, limit: int, default_suffix: str, too_big: str) -> str:
+    """Upload in eine temporäre Datei schreiben (Videos können groß sein). Gibt den Pfad zurück."""
+    suffix = os.path.splitext(upload.filename or "")[1][:8] or default_suffix
     fd, path = tempfile.mkstemp(prefix="vesti-scan-", suffix=suffix)
     size = 0
     try:
         with os.fdopen(fd, "wb") as out:
-            while chunk := video.file.read(1024 * 1024):
+            while chunk := upload.file.read(1024 * 1024):
                 size += len(chunk)
-                if size > MAX_UPLOAD:
-                    raise HTTPException(status_code=413, detail="Das Video ist zu groß (höchstens 300 MB).")
+                if size > limit:
+                    raise HTTPException(status_code=413, detail=too_big)
                 out.write(chunk)
     except BaseException:
         os.unlink(path)
         raise
     if size == 0:
         os.unlink(path)
-        raise HTTPException(status_code=400, detail="Das Video ist leer.")
+        raise HTTPException(status_code=400, detail="Die Datei ist leer.")
+    return path
 
-    name = title.strip() or os.path.splitext(video.filename or "")[0].strip() or "Video"
-    scan = models.OutfitScan(user_id=user.id, title=name[:200], status="reading", progress="Video ist angekommen")
+
+@router.post("/api/scans")
+def create_scan(
+    request: Request,
+    video: UploadFile | None = File(None),
+    images: list[UploadFile] | None = File(None),
+    title: str = Form(""),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    """Nimmt ein Video oder Bilder an und startet das Auslesen im Hintergrund."""
+    from .outfit_video import MAX_IMAGES
+
+    images = [i for i in images or [] if i and i.filename]
+    if video is not None and video.filename:
+        paths = [_spool(video, MAX_UPLOAD, ".mp4", "Das Video ist zu groß (höchstens 300 MB).")]
+        source, first_name, fallback = "video", video.filename, "Video"
+    elif images:
+        if len(images) > MAX_IMAGES:
+            raise HTTPException(status_code=400, detail=f"Höchstens {MAX_IMAGES} Bilder auf einmal.")
+        paths = []
+        try:
+            for image in images:
+                paths.append(_spool(image, MAX_IMAGE_UPLOAD, ".jpg", "Ein Bild ist zu groß (höchstens 40 MB)."))
+        except BaseException:
+            for path in paths:
+                os.unlink(path)
+            raise
+        source, first_name = "images", images[0].filename
+        fallback = "Foto" if len(images) == 1 else f"{len(images)} Fotos"
+    else:
+        raise HTTPException(status_code=400, detail="Lade ein Video oder Bilder hoch.")
+
+    name = title.strip() or (os.path.splitext(first_name or "")[0].strip() if source == "video" or len(paths) == 1 else "") or fallback
+    scan = models.OutfitScan(
+        user_id=user.id, title=name[:200], status="reading",
+        progress="Video ist angekommen" if source == "video" else "Bilder sind angekommen",
+        stats={"source": source, **({"images": len(paths)} if source == "images" else {})},
+    )
     db.add(scan)
     db.commit()
     db.refresh(scan)
-    threading.Thread(target=_run, args=(scan.id, path), name=f"scan-{scan.id}", daemon=True).start()
+    threading.Thread(target=_run, args=(scan.id, paths, source), name=f"scan-{scan.id}", daemon=True).start()
     return _out(request, scan)
 
 
