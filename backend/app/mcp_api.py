@@ -1,4 +1,4 @@
-"""MCP-kompatibler Read-Only Router.
+"""MCP-kompatibler Lese-Router (die schreibenden Endpunkte liegen in mcp_write.py).
 
 Alle Endpoints akzeptieren Authentifizierung über einen API-Key, der im
 Header `X-API-Key` übermittelt wird. Die Endpoints geben ausschließlich

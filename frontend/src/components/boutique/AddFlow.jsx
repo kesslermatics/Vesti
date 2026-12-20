@@ -17,7 +17,11 @@ export function useImagePicker() {
   function add(e) {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
-    if (!files.length) return;
+    addFiles(files);
+  }
+  // Auch von außen: z. B. das Bild eines Wunsches, der gekauft wurde
+  function addFiles(files) {
+    if (!files?.length) return;
     setImages((prev) => [
       ...prev,
       ...files.slice(0, MAX_IMAGES - prev.length).map((file) => ({
@@ -49,7 +53,7 @@ export function useImagePicker() {
       return [];
     });
   }
-  return { images, add, remove, makePrimary, clear };
+  return { images, add, addFiles, remove, makePrimary, clear };
 }
 
 /** Rahmen: Kopf mit Titel und den drei Schritten, Inhalt, Fußleiste mit der Hauptaktion. */

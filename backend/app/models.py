@@ -545,6 +545,97 @@ User.saved_outfits = relationship(  # type: ignore[attr-defined]
 )
 
 
+class WishlistItem(Base):
+    """Ein Wunsch: ein Teil aus einem Shop (per Link) oder nur Name und Marke.
+
+    kind ordnet ihn der Sammlung zu (clothing, watch, accessory, fragrance). fit ist das
+    gespeicherte Ergebnis der Prüfung "passt das zu mir?" (wie /api/shopping/fitcheck),
+    fit_checked_at sagt, auf welchem Stand des Schranks es beruht.
+    """
+
+    __tablename__ = "wishlist_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+    kind: Mapped[str] = mapped_column(String(20), default="clothing")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    brand: Mapped[str] = mapped_column(String(120), default="")
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    shop: Mapped[str] = mapped_column(String(120), default="")
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(10), default="EUR")
+    # Produktbeschreibung aus dem Shop oder die Begründung eines Vorschlags
+    description: Mapped[str] = mapped_column(Text, default="")
+
+    image_data: Mapped[bytes | None] = deferred(mapped_column(S3Blob("wishlist"), nullable=True))
+    image_mime: Mapped[str] = mapped_column(String(60), default="image/jpeg")
+    thumbnail_data: Mapped[bytes | None] = deferred(mapped_column(S3Blob("wishlist-thumbs"), nullable=True))
+
+    fit: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    fit_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class OutfitScan(Base):
+    """Ein hochgeladenes Outfit-Video und was daraus erkannt wurde (siehe outfit_video.py).
+
+    status: reading → analyzing → done | error. outfits ist die Liste der Outfits mit ihren Teilen;
+    Bilder (Standbild je Outfit, Ausschnitt je Teil) liegen in ScanImage und werden über ihre id
+    verknüpft. Ein Teil, das auf die Merkliste kam, trägt dort saved_id.
+    """
+
+    __tablename__ = "outfit_scans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(20), default="reading")
+    progress: Mapped[str] = mapped_column(String(120), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    stats: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    outfits: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    cost: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+    images: Mapped[list["ScanImage"]] = relationship(back_populates="scan", cascade="all, delete-orphan")
+
+
+class ScanImage(Base):
+    """Standbild oder Ausschnitt eines Scans (JPEG in S3)."""
+
+    __tablename__ = "scan_images"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    scan_id: Mapped[int] = mapped_column(ForeignKey("outfit_scans.id", ondelete="CASCADE"), index=True)
+    data: Mapped[bytes] = deferred(mapped_column(S3Blob("scans")))
+    mime: Mapped[str] = mapped_column(String(60), default="image/jpeg")
+
+    scan: Mapped["OutfitScan"] = relationship(back_populates="images")
+
+
+class SavedPiece(Base):
+    """Merkliste: ein Teil, das in einem Video-Outfit gefallen hat (Inspiration, noch kein Kaufwunsch).
+
+    data hält die erkannten Angaben (slot, kind, category, name, color, material, fit, brand) und
+    woher es stammt (outfit, scan). Das Bild ist eine eigene Kopie des Ausschnitts, damit das Stück
+    bleibt, auch wenn das Video gelöscht wird.
+    """
+
+    __tablename__ = "saved_pieces"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    scan_id: Mapped[int | None] = mapped_column(ForeignKey("outfit_scans.id", ondelete="SET NULL"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="clothing")
+    data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    image_data: Mapped[bytes | None] = deferred(mapped_column(S3Blob("saved-pieces"), nullable=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 # ══════════════════════════════════════════════════════════════════════
 #  S3-Bildspeicher: Hilfsattribute und Aufräumen
 # ══════════════════════════════════════════════════════════════════════
@@ -553,6 +644,8 @@ User.saved_outfits = relationship(  # type: ignore[attr-defined]
 # (IS NOT NULL), damit Listen keinen Bild-Download aus S3 auslösen.
 for _cls in (Watch, Fragrance, Accessory):
     _cls.has_ai_image = column_property(_cls.ai_image_data.isnot(None))  # type: ignore[attr-defined]
+WishlistItem.has_image = column_property(WishlistItem.image_data.isnot(None))  # type: ignore[attr-defined]
+SavedPiece.has_image = column_property(SavedPiece.image_data.isnot(None))  # type: ignore[attr-defined]
 
 # Löscht S3-Objekte, wenn Zeilen gelöscht oder Bilder ersetzt werden.
 register_cleanup(
@@ -562,5 +655,8 @@ register_cleanup(
         Fragrance, FragranceImage,
         Accessory, AccessoryImage,
         SavedOutfit,
+        WishlistItem,
+        ScanImage,
+        SavedPiece,
     ]
 )

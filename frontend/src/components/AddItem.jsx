@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { GroupedSelectField, NumberField, SelectField, TextField } from "./Field";
 import BrandField from "./BrandField";
@@ -20,7 +20,7 @@ const SLOTS = [
  * Ein neues Kleidungsstück erfassen: Fotos auflegen, Vesti erkennt Kategorie, Material und
  * Details und setzt das Teil ins Studio, du prüfst das Etikett und speicherst.
  */
-export default function AddItem({ open, onClose, meta, onCreated }) {
+export default function AddItem({ open, onClose, meta, onCreated, seed }) {
   const picker = useImagePicker();
   const { images } = picker;
   const [step, setStep] = useState("capture");
@@ -38,6 +38,16 @@ export default function AddItem({ open, onClose, meta, onCreated }) {
   useEffect(() => {
     if (open) api.getBrands().then(setBrands).catch(() => {});
   }, [open]);
+
+  // Gekauft von der Wunschliste: das Bild liegt schon als erstes Foto da, Marke und Name als Hinweis
+  const seededRef = useRef(null);
+  useEffect(() => {
+    if (!open || !seed || seededRef.current === seed) return;
+    seededRef.current = seed;
+    picker.addFiles(seed.files);
+    setHint(seed.hint || "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, seed]);
 
   function close() {
     picker.clear();

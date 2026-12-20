@@ -1,18 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, ArrowUp, Check, ImagePlus, Minus, RotateCcw, Ruler, ScanSearch, Sparkles, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Bookmark, Check, ImagePlus, Loader2, RotateCcw, ScanSearch, Sparkles, X } from "lucide-react";
 import { api } from "../api";
 import Picker from "./boutique/Picker";
-import ScoreRing from "./boutique/ScoreRing";
-import { imageBox, pickThumb } from "./boutique/GarmentCard";
+import { FitDetails, FitVerdict, Matches, useCollectionLookup } from "./boutique/Fit";
+import Wishlist, { WISH_KINDS, useWishlist } from "./Wishlist";
+import OutfitScans from "./OutfitScans";
+import SavedPieces, { useSavedPieces } from "./SavedPieces";
 
-// Shopping als Personal Shopper, ein Feld für beides: Ein Wunsch („etwas fürs Büro“) oder gar
-// nichts ergibt eine Einkaufsliste aus der eigenen Garderobe heraus. Eine eingefügte
+// Shopping: oben die Wunschliste (Links aus Shops, nach Sammlung getrennt), darunter der
+// Personal Shopper mit einem Feld für beides: Ein Wunsch („etwas fürs Büro“) oder gar nichts
+// ergibt eine Einkaufsliste aus der eigenen Garderobe heraus. Eine eingefügte
 // Produktbeschreibung oder ein Produktbild wird geprüft: passt das Teil zu mir?
 
 // Anzeige im Auswahlfeld → Wert fürs Backend
 const DOMAINS = { Kleidung: "Kleidung", Uhren: "Uhr", Accessoires: "Accessoire", Düfte: "Duft" };
 const DOMAIN_LABEL = { Kleidung: "Kleidung", Uhr: "Uhr", Accessoire: "Accessoire", Duft: "Duft" };
+// Vorschlag (domain) → Bereich der Wunschliste
+const DOMAIN_KIND = { Kleidung: "clothing", Uhr: "watch", Accessoire: "accessory", Duft: "fragrance" };
 
 const SUGGEST_WORKING = [
   "Er geht deinen Schrank durch …",
@@ -53,55 +58,6 @@ function ErrorNote({ text }) {
   return <p className="rounded-2xl bg-clay-500/10 px-4 py-3 text-[13.5px] text-clay-600">{text}</p>;
 }
 
-/**
- * Findet zu den Namen, die die KI nennt, die echten Teile aus der Sammlung – damit "Passt zu"
- * Bilder zeigt statt nur Text. Was sich nicht zuordnen lässt, bleibt als Text stehen.
- */
-function useCollectionLookup(collections) {
-  return useMemo(() => {
-    const all = [
-      ...collections.items.map((e) => ({ kind: "item", entry: e })),
-      ...collections.watches.map((e) => ({ kind: "watch", entry: e })),
-      ...collections.accessories.map((e) => ({ kind: "accessory", entry: e })),
-      ...collections.fragrances.map((e) => ({ kind: "fragrance", entry: e })),
-    ].filter((x) => x.entry.name);
-    const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
-    return (name) => {
-      const n = norm(name);
-      if (!n) return null;
-      return all.find((x) => norm(x.entry.name) === n)
-        || all.find((x) => n.includes(norm(x.entry.name)) || norm(x.entry.name).includes(n))
-        || null;
-    };
-  }, [collections]);
-}
-
-/** "Passt zu": die passenden eigenen Teile als kleine Bilder, antippbar. */
-function Matches({ names, lookup, useAiImages, onOpen, title = "Passt zu" }) {
-  if (!names?.length) return null;
-  const found = names.map((name) => ({ name, match: lookup(name) }));
-  const pictured = found.filter((f) => f.match);
-  const textOnly = found.filter((f) => !f.match).map((f) => f.name);
-  return (
-    <div>
-      <p className="label-caps text-muted">{title}</p>
-      {pictured.length > 0 && (
-        <div className="rail -mx-5 mt-2 flex gap-2.5 overflow-x-auto px-5">
-          {pictured.map(({ name, match }) => (
-            <button key={name} onClick={() => onOpen?.(match.kind, match.entry)} className="w-[76px] flex-shrink-0 text-left">
-              <span className={`block aspect-square overflow-hidden rounded-[14px] ${imageBox(pickThumb(match.entry, useAiImages))}`}>
-                <img src={pickThumb(match.entry, useAiImages)} alt="" className="h-full w-full object-contain" loading="lazy" />
-              </span>
-              <span className="mt-1 line-clamp-2 break-words text-[11.5px] leading-tight text-ink-800">{match.entry.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {textOnly.length > 0 && <p className="mt-1.5 text-[13.5px] text-ink-800">{textOnly.join(" · ")}</p>}
-    </div>
-  );
-}
-
 // ══════════════════════════════════════════════════════════════
 //  Was will der Nutzer? Wunsch → Einkaufsliste, Produkt → Prüfung
 // ══════════════════════════════════════════════════════════════
@@ -121,7 +77,28 @@ function looksLikeProduct(text, image) {
 //  Ergebnis: Einkaufsliste
 // ══════════════════════════════════════════════════════════════
 
-function SuggestResult({ result, domain, asked, loading, error, onAsk, onRestart, lookup, useAiImages, onOpen }) {
+function SaveSuggestion({ suggestion, onSave }) {
+  const [state, setState] = useState("idle"); // idle | saving | done
+  return (
+    <button
+      onClick={async () => {
+        setState("saving");
+        try {
+          await onSave(suggestion);
+          setState("done");
+        } catch {
+          setState("idle");
+        }
+      }}
+      disabled={state !== "idle"}
+      className="hit flex items-center gap-1.5 text-[13px] font-medium text-ink-900 disabled:text-muted"
+    >
+      {state === "done" ? <><Check size={14} /> Gemerkt</> : state === "saving" ? <><Loader2 size={14} className="animate-spin" /> Merken</> : <><Bookmark size={14} /> Merken</>}
+    </button>
+  );
+}
+
+function SuggestResult({ result, domain, asked, loading, error, onAsk, onRestart, onSave, lookup, useAiImages, onOpen }) {
   const [followUp, setFollowUp] = useState("");
   const ask = (text) => {
     onAsk(text);
@@ -158,6 +135,7 @@ function SuggestResult({ result, domain, asked, loading, error, onAsk, onRestart
                 </div>
                 <p className="text-[15px] leading-relaxed text-ink-800">{s.reason}</p>
                 <Matches names={s.combines_with} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} />
+                <SaveSuggestion suggestion={s} onSave={onSave} />
               </div>
             </div>
           </motion.li>
@@ -196,64 +174,24 @@ function SuggestResult({ result, domain, asked, loading, error, onAsk, onRestart
 //  Ergebnis: Passt das Teil zu mir?
 // ══════════════════════════════════════════════════════════════
 
-function verdictTone(score) {
-  if (score >= 70) return "Kauf es";
-  if (score >= 40) return "Überleg es dir";
-  return "Lass es liegen";
-}
-
-function FitResult({ result, image, onRestart, lookup, useAiImages, onOpen }) {
+function FitResult({ result, image, onRestart, onSave, saved, lookup, useAiImages, onOpen }) {
   return (
     <motion.div key="fit-result" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-7">
-      {/* Das Urteil */}
-      <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="rounded-[24px] bg-ink-900 p-6 text-paper">
-        <div className="flex items-center gap-5">
-          {image && <img src={image.preview} alt="" className="h-20 w-20 flex-shrink-0 rounded-[14px] bg-paper object-contain" />}
-          <span className="rounded-full bg-paper p-1.5"><ScoreRing score={result.score} size={64} /></span>
-          <div className="min-w-0">
-            <p className="label-caps text-paper/55">Passt zu dir</p>
-            <p className="mt-0.5 font-display text-[26px] font-semibold leading-tight">{verdictTone(result.score)}</p>
-          </div>
-        </div>
-        {result.verdict && <p className="mt-5 font-display text-[20px] leading-snug text-paper">{result.verdict}</p>}
-        {result.explanation && <p className="mt-2 text-[14.5px] leading-relaxed text-paper/75">{result.explanation}</p>}
-      </motion.section>
+      <FitVerdict result={result} image={image?.preview} />
+      <FitDetails result={result} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} />
 
-      {(result.pros?.length > 0 || result.cons?.length > 0) && (
-        <div className="grid gap-6 sm:grid-cols-2">
-          {[
-            ["Spricht dafür", result.pros, Check],
-            ["Spricht dagegen", result.cons, Minus],
-          ].map(([title, list, Icon]) => list?.length > 0 && (
-            <div key={title}>
-              <p className="label-caps mb-2 border-b border-hairline pb-2 text-ink-900">{title}</p>
-              <ul className="space-y-2.5">
-                {list.map((p) => (
-                  <li key={p} className="flex gap-2.5 text-[14.5px] leading-relaxed text-ink-800">
-                    <Icon size={15} className="mt-1 flex-shrink-0 text-muted" />{p}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {result.size_advice && (
-        <div className="flex gap-3 rounded-[18px] border border-hairline bg-[#fbfaf7] px-4 py-4">
-          <Ruler size={18} strokeWidth={1.6} className="mt-0.5 flex-shrink-0 text-ink-700" />
-          <div>
-            <p className="label-caps text-muted">Deine Größe</p>
-            <p className="mt-1 text-[14.5px] leading-relaxed text-ink-800">{result.size_advice}</p>
-          </div>
-        </div>
-      )}
-
-      <Matches names={result.combines_with} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} title="Trägst du mit" />
-
-      <button onClick={onRestart} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink-900 text-[14px] font-medium text-ink-900">
-        <RotateCcw size={15} /> Neue Frage
-      </button>
+      <div className="space-y-3">
+        <button
+          onClick={onSave}
+          disabled={saved !== "idle"}
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[14px] font-medium text-paper disabled:opacity-60"
+        >
+          {saved === "done" ? <><Check size={16} /> Liegt auf deiner Wunschliste</> : saved === "saving" ? <><Loader2 size={16} className="animate-spin" /> Wird gemerkt …</> : <><Bookmark size={16} /> Auf die Wunschliste</>}
+        </button>
+        <button onClick={onRestart} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink-900 text-[14px] font-medium text-ink-900">
+          <RotateCcw size={15} /> Neue Frage
+        </button>
+      </div>
     </motion.div>
   );
 }
@@ -262,8 +200,14 @@ function FitResult({ result, image, onRestart, lookup, useAiImages, onOpen }) {
 //  Seite: ein Feld, Vesti erkennt, was gemeint ist
 // ══════════════════════════════════════════════════════════════
 
-export default function Shopping({ items = [], watches = [], fragrances = [], accessories = [], useAiImages = true, onOpen }) {
+export default function Shopping({ items = [], watches = [], fragrances = [], accessories = [], useAiImages = true, onOpen, onBuy }) {
   const lookup = useCollectionLookup({ items, watches, fragrances, accessories });
+  const wl = useWishlist();
+  const sp = useSavedPieces();
+  const [wishKind, setWishKind] = useState("clothing");
+  const [saved, setSaved] = useState("idle"); // Prüf-Ergebnis auf der Wunschliste: idle | saving | done
+  const topRef = useRef(null);
+  const shopperRef = useRef(null);
 
   const [text, setText] = useState("");
   const [image, setImage] = useState(null); // { base64, mime, preview }
@@ -322,6 +266,7 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
   async function fitCheck() {
     setLoading(true);
     setError("");
+    setSaved("idle");
     try {
       setFitResult(await api.fitCheck({
         product_text: text.trim() || "Keine Beschreibung, bitte nach dem Produktbild beurteilen.",
@@ -338,7 +283,17 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
   function submit() {
     if (loading) return;
     if (urlOnly) {
-      setError("Links kann Vesti nicht öffnen. Kopier die Beschreibung aus dem Shop hier hinein, gern mit einem Screenshot.");
+      // Ein Link gehört auf die Wunschliste: dort liest Vesti die Seite und prüft das Teil
+      const url = text.trim();
+      setText("");
+      if (textRef.current) textRef.current.style.height = "";
+      topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      wl.add({ url, kind: wishKind })
+        .then((wish) => setWishKind(wish.kind))
+        .catch((err) => {
+          setText(url);
+          setError(err.message || "Den Link konnte Vesti nicht lesen.");
+        });
       return;
     }
     if (mode === "fitcheck") {
@@ -352,7 +307,36 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
     }
   }
 
+  async function saveFit() {
+    setSaved("saving");
+    try {
+      const wish = await wl.add({
+        text: text.trim(),
+        image_base64: image?.base64 || "",
+        image_mime: image?.mime || "",
+        fit: fitResult,
+        kind: wishKind,
+      });
+      setWishKind(wish.kind);
+      setSaved("done");
+    } catch (err) {
+      setSaved("idle");
+      setError(err.message || "Merken hat nicht geklappt.");
+    }
+  }
+
+  const saveSuggestion = (s) => wl.add(
+    { name: s.title, kind: DOMAIN_KIND[s.domain] || "clothing", text: s.reason },
+    { check: false },
+  );
+
+  // Ein neues Ergebnis erscheint unter der Wunschliste: dorthin scrollen
+  useEffect(() => {
+    if (suggestResult || fitResult) shopperRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [suggestResult, fitResult]);
+
   function restart() {
+    setSaved("idle");
     setSuggestResult(null);
     setFitResult(null);
     setHistory([]);
@@ -364,20 +348,35 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
     if (textRef.current) textRef.current.style.height = "";
   }
 
-  const header = (
-    <header className="mb-6">
-      <p className="label-caps text-muted">Shopping</p>
-      <h2 className="mt-1 font-display text-[34px] font-semibold leading-none text-ink-900">Dein Personal Shopper</h2>
+  const wishlist = (
+    <div ref={topRef} className="scroll-mt-24">
+      <header className="mb-5">
+        <p className="label-caps text-muted">Shopping</p>
+        <h2 className="mt-1 font-display text-[34px] font-semibold leading-none text-ink-900">Deine Wunschliste</h2>
+      </header>
+      <Wishlist wl={wl} kind={wishKind} setKind={setWishKind} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} onBuy={onBuy} />
+      <SavedPieces sp={sp} kind={wishKind} kindLabel={WISH_KINDS.find((k) => k.id === wishKind)?.label} />
+      <div className="mt-14 border-t border-hairline pt-8">
+        <OutfitScans sp={sp} items={items} accessories={accessories} useAiImages={useAiImages} onOpen={onOpen} />
+      </div>
+    </div>
+  );
+
+  const shopperHeader = (
+    <header ref={shopperRef} className="mb-6 mt-14 scroll-mt-24 border-t border-hairline pt-8">
+      <p className="label-caps text-muted">Personal Shopper</p>
+      <h2 className="mt-1 font-display text-[28px] font-semibold leading-none text-ink-900">Was fehlt dir noch?</h2>
     </header>
   );
 
   if (suggestResult) {
     return (
       <div>
-        {header}
+        {wishlist}
+        {shopperHeader}
         <SuggestResult
           result={suggestResult} domain={domain} asked={asked} loading={loading} error={error}
-          onAsk={suggest} onRestart={restart} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen}
+          onAsk={suggest} onRestart={restart} onSave={saveSuggestion} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen}
         />
       </div>
     );
@@ -386,8 +385,10 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
   if (fitResult) {
     return (
       <div>
-        {header}
-        <FitResult result={fitResult} image={image} onRestart={restart} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} />
+        {wishlist}
+        {shopperHeader}
+        <FitResult result={fitResult} image={image} onRestart={restart} onSave={saveFit} saved={saved} lookup={lookup} useAiImages={useAiImages} onOpen={onOpen} />
+        <div className="mt-4"><ErrorNote text={error} /></div>
       </div>
     );
   }
@@ -396,7 +397,8 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
 
   return (
     <div>
-      {header}
+      {wishlist}
+      {shopperHeader}
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
         <p className="font-display text-[19px] italic leading-snug text-ink-700">
           Sag, was du suchst, oder füg ein Teil aus einem Shop ein. Vesti schreibt dir auf, was deiner Garderobe wirklich fehlt, oder sagt dir, ob sich der Kauf lohnt.
@@ -438,7 +440,7 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
           {/* Was Vesti daraus macht – und der Weg, es umzustellen */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[12.5px]">
             <span className="text-muted">
-              {mode === "fitcheck" ? "Vesti prüft dieses Teil für dich." : text.trim() ? "Vesti schreibt eine Einkaufsliste zu deinem Wunsch." : "Leer lassen: Vesti schaut selbst, was dir fehlt."}
+              {urlOnly ? "Der Link kommt auf deine Wunschliste, Vesti prüft ihn dort." : mode === "fitcheck" ? "Vesti prüft dieses Teil für dich." : text.trim() ? "Vesti schreibt eine Einkaufsliste zu deinem Wunsch." : "Leer lassen: Vesti schaut selbst, was dir fehlt."}
             </span>
             {(text.trim() || image) && (
               <button onClick={() => setForced(otherMode)} className="hit font-medium text-ink-900 underline decoration-hairline underline-offset-4">
@@ -449,7 +451,7 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
         </div>
 
         <AnimatePresence initial={false}>
-          {mode === "suggest" && (
+          {mode === "suggest" && !urlOnly && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               <Picker label="Für" value={domain} onChange={setDomain} options={Object.keys(DOMAINS)} placeholder="Alles" emptyLabel="Alles" />
             </motion.div>
@@ -459,7 +461,7 @@ export default function Shopping({ items = [], watches = [], fragrances = [], ac
         <ErrorNote text={error} />
         {loading ? <Working lines={mode === "fitcheck" ? FIT_WORKING : SUGGEST_WORKING} /> : (
           <button onClick={submit} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink-900 text-[15px] font-medium text-paper">
-            {mode === "fitcheck" ? <><ScanSearch size={17} /> Teil prüfen</> : <><Sparkles size={17} /> Einkaufsliste schreiben</>}
+            {urlOnly ? <><Bookmark size={17} /> Auf die Wunschliste</> : mode === "fitcheck" ? <><ScanSearch size={17} /> Teil prüfen</> : <><Sparkles size={17} /> Einkaufsliste schreiben</>}
           </button>
         )}
       </motion.div>

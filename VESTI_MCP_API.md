@@ -1,7 +1,8 @@
 # Vesti MCP API
 
-Read-only API für die Einbindung deiner Vesti-Garderobe in externe KI-Tools
-(Claude, ChatGPT, Custom GPTs, etc.).
+API für die Einbindung deiner Vesti-Garderobe in externe KI-Tools
+(Claude, ChatGPT, Custom GPTs, Brains Vesti-Agent usw.). Lesen und, seit Dezember 2026,
+auch Schreiben: Profil, Teile per Text, Wunschliste (siehe „Schreibende Endpoints“ am Ende).
 
 **Base URL:** `https://vesti.kesslermatics.com`
 
@@ -330,3 +331,35 @@ Füge in deine `mcp.json` / `claude_desktop_config.json` einen HTTP-MCP-Server e
 | `401 Unauthorized` | Key fehlt, ungültig oder widerrufen |
 | `422 Unprocessable Entity` | Header `X-API-Key` nicht mitgeschickt |
 | `500 Internal Server Error` | Serverfehler |
+
+
+---
+
+## Schreibende Endpoints
+
+Gleiche Authentifizierung (`X-API-Key`). Fehler kommen als `{"detail": "…"}` mit verständlichem deutschem Text.
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| `GET` | `/mcp/meta` | Erlaubte Werte (Kategorien, Stile, Anlässe, Uhren-/Duft-/Accessoire-Listen) |
+| `GET` | `/mcp/profile` | Profil: `measurements`, `sizes`, `fit_preference`, `body_type`, `style_notes` und `fields` (Definitionen) |
+| `PATCH` | `/mcp/profile` | Nur genannte Werte ändern; `null` löscht ein Maß/eine Größe. Maße als Zahl (cm/kg) |
+| `POST` | `/mcp/clothing`, `/mcp/watches`, `/mcp/fragrances`, `/mcp/accessories` | Teil per Text anlegen (ohne Foto) |
+| `PATCH` | `/mcp/{clothing\|watches\|fragrances\|accessories}/{id}` | Felder eines Teils ändern |
+| `GET` | `/mcp/wishlist?kind=` | Wunschliste (`kind`: clothing, watch, accessory, fragrance) |
+| `POST` | `/mcp/wishlist` | Wunsch per `url` (liest Bild, Marke, Preis von der Shopseite) oder `name` + `brand`; `check: true` prüft gleich |
+| `POST` | `/mcp/wishlist/{id}/check` | Wunsch gegen Schrank und Profil prüfen (20–40 s) |
+| `DELETE` | `/mcp/wishlist/{id}` | Wunsch entfernen |
+
+**Teile per Text:** Die Felder sind dieselben wie in den Lese-Antworten (z. B. Kleidung: `name`, `category`,
+`color`, `material`, `brand` …; Uhr: `brand`, `model`, `case_diameter`, `dial_color` …). Mindestens Name,
+Marke oder Kategorie/Typ. Ohne Foto malt das Bildmodell ein Studiobild aus den Angaben
+(`studio_image: false` schaltet das ab, dann gibt es ein schlichtes Platzhalterbild).
+
+```bash
+curl -X PATCH https://vesti.kesslermatics.com/mcp/profile -H "X-API-Key: …" \
+  -H "Content-Type: application/json" -d '{"measurements": {"wrist": 17.5}, "sizes": {"size_top": "L"}}'
+
+curl -X POST https://vesti.kesslermatics.com/mcp/wishlist -H "X-API-Key: …" \
+  -H "Content-Type: application/json" -d '{"url": "https://www.uniqlo.com/de/de/products/E450251-000"}'
+```

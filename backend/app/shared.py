@@ -11,6 +11,8 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from . import models
 
@@ -105,3 +107,36 @@ def wrist_cm(user: models.User) -> float | None:
         return float(str(raw).replace(",", "."))
     except (ValueError, TypeError):
         return None
+
+
+def full_wardrobe(db: Session, user_id: int) -> list[dict]:
+    """Komplette Garderobe eines Nutzers inkl. Details und Stueckzahl.
+
+    Verwendet Column-Projection: lädt ausschließlich die benötigten Metadaten-
+    Spalten, keine Bild-BLOBs (die sind deferred). Verhindert massiven RAM-Verbrauch.
+    """
+    ci = models.ClothingItem
+    rows = db.execute(
+        select(
+            ci.id, ci.name, ci.category, ci.color, ci.material,
+            ci.pattern, ci.style, ci.occasion, ci.season,
+            ci.brand, ci.quantity, ci.details,
+        ).where(ci.user_id == user_id)
+    ).all()
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "category": r.category,
+            "color": r.color,
+            "material": r.material,
+            "pattern": r.pattern,
+            "style": r.style,
+            "occasion": r.occasion,
+            "season": r.season,
+            "brand": r.brand,
+            "quantity": r.quantity,
+            "details": r.details or {},
+        }
+        for r in rows
+    ]

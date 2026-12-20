@@ -227,6 +227,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
 
   const [addOpen, setAddOpen] = useState(false);
+  // Gekauft von der Wunschliste: { kind, seed: { files, hint }, onDone }
+  const [buying, setBuying] = useState(null);
   const [selectedItem, setSelectedItem] = useState(null);
   const [selectedWatch, setSelectedWatch] = useState(null);
   const [selectedAccessory, setSelectedAccessory] = useState(null);
@@ -412,11 +414,15 @@ export default function App() {
     .map((p) => p[0].toUpperCase())
     .join("");
 
-  const addKind =
+  const addKind = buying?.kind || (
     kind === KIND.WATCHES ? "watch"
     : kind === KIND.ACCESSORIES ? "accessory"
     : kind === KIND.FRAGRANCES ? "fragrance"
-    : "clothing";
+    : "clothing");
+  const closeAdd = () => {
+    setAddOpen(false);
+    setBuying(null);
+  };
 
   return (
     <div className="min-h-full pb-32">
@@ -705,6 +711,10 @@ export default function App() {
                 accessories={accessories}
                 useAiImages={useAiImages}
                 onOpen={(kind, entry) => ({ item: setSelectedItem, watch: setSelectedWatch, accessory: setSelectedAccessory, fragrance: setSelectedFragrance })[kind]?.(entry)}
+                onBuy={(purchase) => {
+                  setBuying(purchase);
+                  setAddOpen(true);
+                }}
               />
             </motion.div>
           )}
@@ -803,21 +813,27 @@ export default function App() {
       {meta && addKind === "clothing" && (
         <AddItem
           open={addOpen}
-          onClose={() => setAddOpen(false)}
+          onClose={closeAdd}
           meta={meta}
-          onCreated={(item) => setItems((prev) => [item, ...prev])}
+          seed={buying?.seed}
+          onCreated={(item) => {
+            setItems((prev) => [item, ...prev]);
+            buying?.onDone?.();
+          }}
         />
       )}
       {meta && addKind !== "clothing" && (
         <AddCollectionItem
           open={addOpen}
           kind={addKind}
-          onClose={() => setAddOpen(false)}
+          onClose={closeAdd}
           meta={meta}
+          seed={buying?.seed}
           onCreated={(entry) => {
             if (addKind === "watch") addWatch(entry);
             else if (addKind === "accessory") addAccessory(entry);
             else addFragrance(entry);
+            buying?.onDone?.();
           }}
         />
       )}

@@ -65,35 +65,36 @@ class ImageGenerationUnavailable(Exception):
 def _generate_image_http(
     image_parts: list[tuple[bytes, str]],
     prompt: str,
+    text_only: bool = False,
 ) -> tuple[bytes, str] | None:
     """Erzeugt ein Bild über OpenRouters /api/v1/images-Endpoint.
 
     Sendet bis zu einem Referenzbild via input_references (base64 data-URL).
+    text_only: ohne Referenzbild nur aus dem Prompt malen (Teile, die per Text angelegt werden).
     Gibt (bytes, mime) zurück oder None wenn keine Daten zurückkamen.
     """
     import httpx
 
-    if not image_parts:
+    if not image_parts and not text_only:
         return None
 
     api_key = settings.openrouter_api_key
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY ist nicht gesetzt.")
 
-    # Nur das erste Bild als Referenz mitschicken
-    ref_data, ref_mime = image_parts[0]
-    if not ref_data:
-        return None
-
-    ref_b64 = f"data:{ref_mime or 'image/jpeg'};base64,{base64.b64encode(ref_data).decode()}"
-
     payload: dict[str, Any] = {
         "model": settings.image_model,
         "prompt": prompt,
-        "input_references": [{"type": "image_url", "image_url": {"url": ref_b64}}],
         "aspect_ratio": "9:16" if "Ganzkörper-Modefoto" in prompt else "1:1",
         "output_format": "png",
     }
+    if image_parts:
+        # Nur das erste Bild als Referenz mitschicken
+        ref_data, ref_mime = image_parts[0]
+        if not ref_data:
+            return None
+        ref_b64 = f"data:{ref_mime or 'image/jpeg'};base64,{base64.b64encode(ref_data).decode()}"
+        payload["input_references"] = [{"type": "image_url", "image_url": {"url": ref_b64}}]
 
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -205,6 +206,33 @@ def _studio_shot(raw_images, prompt: str) -> tuple[bytes, str] | None:
     result = _generate_image_http(raw_images, prompt)
     if not result:
         return result
+    cut = studio_cutout(result[0])
+    return (cut, CUT_MIME) if cut else result
+
+
+def generate_text_shot(subject: str, details: str = "") -> tuple[bytes, str] | None:
+    """Studiobild ohne Foto, nur aus der Beschreibung (Teile, die per Text angelegt werden).
+
+    Freigestellt wie die übrigen Studiobilder. Gibt (bytes, mime) zurück oder None.
+    """
+    prompt = (
+        f"Erstelle ein professionelles, sauberes E-Commerce-Produktfoto: {subject}.\n"
+        + (f"Angaben zum Produkt: {details}\n" if details else "")
+        + "\nHalte dich genau an diese Angaben (Farbe, Material, Form). Ist es ein bekanntes Modell "
+        "einer Marke, zeige es so, wie es im Original aussieht.\n"
+        "Bildgestaltung:\n"
+        "- Nur das Produkt, mittig, komplett im Bild, KEIN Mensch, KEIN Gesicht, keine Requisiten.\n"
+        "- Kleidung als Ghost-Mannequin oder sauber flach ausgelegt, Uhren und Schmuck frontal, "
+        "Düfte als Flakon aufrecht.\n"
+        "- Gleichmäßiger, sehr heller, neutraler Hintergrund (weiß bis leicht warmweiß).\n"
+        "- Weiches Studiolicht, sanfte Schatten, quadratischer Ausschnitt, kein Text, keine Wasserzeichen.\n"
+        "Gib nur das fertige Bild zurück."
+    )
+    from app.cutout import CUT_MIME, studio_cutout
+
+    result = _generate_image_http([], prompt, text_only=True)
+    if not result:
+        return None
     cut = studio_cutout(result[0])
     return (cut, CUT_MIME) if cut else result
 

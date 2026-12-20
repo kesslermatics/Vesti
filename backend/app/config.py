@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     model: str = "google/gemini-3.8-flash"
     # Bildmodell für Produktbilder und Try-ons → Env: IMAGE_MODEL
     image_model: str = "google/gemini-nano-banana-2.1"
+    # Kleines, günstiges Modell für einfache Aufgaben (Wunschliste: Titel/Marke aus Shopseiten) → Env: LIGHT_MODEL
+    light_model: str = "google/gemini-3.5-flash-lite"
 
     # Datenbank: lokal SQLite, in Produktion Postgres via DATABASE_URL
     database_url: str = "sqlite:///./vesti.db"

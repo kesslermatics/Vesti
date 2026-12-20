@@ -129,6 +129,73 @@ export const api = {
     );
   },
 
+  // ---- Wunschliste ----
+  async getWishlist() {
+    return handle(await fetch(`${BASE}/api/wishlist`, { headers: authHeaders() }));
+  },
+
+  async createWish(payload) {
+    return handle(
+      await fetch(`${BASE}/api/wishlist`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+      })
+    );
+  },
+
+  async checkWish(id) {
+    return handle(await fetch(`${BASE}/api/wishlist/${id}/check`, { method: "POST", headers: authHeaders() }));
+  },
+
+  async updateWish(id, payload) {
+    return handle(
+      await fetch(`${BASE}/api/wishlist/${id}`, {
+        method: "PATCH",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+      })
+    );
+  },
+
+  async deleteWish(id) {
+    return handle(await fetch(`${BASE}/api/wishlist/${id}`, { method: "DELETE", headers: authHeaders() }));
+  },
+
+  // ---- Outfits aus Videos ----
+  async listScans() {
+    return handle(await fetch(`${BASE}/api/scans`, { headers: authHeaders() }));
+  },
+
+  async getScan(id) {
+    return handle(await fetch(`${BASE}/api/scans/${id}`, { headers: authHeaders() }));
+  },
+
+  async uploadScan(file) {
+    const form = new FormData();
+    form.append("video", file);
+    return handle(await fetch(`${BASE}/api/scans`, { method: "POST", headers: authHeaders(), body: form }));
+  },
+
+  async deleteScan(id) {
+    return handle(await fetch(`${BASE}/api/scans/${id}`, { method: "DELETE", headers: authHeaders() }));
+  },
+
+  // ---- Merkliste (Teile aus Videos) ----
+  async savePiece(scanId, outfitIdx, pieceIdx) {
+    return handle(
+      await fetch(`${BASE}/api/scans/${scanId}/outfits/${outfitIdx}/pieces/${pieceIdx}/save`, { method: "POST", headers: authHeaders() })
+    );
+  },
+
+  async listSaved() {
+    return handle(await fetch(`${BASE}/api/saved-pieces`, { headers: authHeaders() }));
+  },
+
+  async deleteSaved(id) {
+    return handle(await fetch(`${BASE}/api/saved-pieces/${id}`, { method: "DELETE", headers: authHeaders() }));
+  },
+
   async fitCheck(payload) {
     return handle(
       await fetch(`${BASE}/api/shopping/fitcheck`, {

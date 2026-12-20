@@ -21,6 +21,9 @@ from .collections_api import router as collections_router
 from .collections_api import user_accessories, user_fragrances, user_watches
 from .mcp_api import router as mcp_router
 from .outfits_api import generate_tryon_for_items, router as outfits_router
+from .wishlist import router as wishlist_router
+from .mcp_write import router as mcp_write_router
+from .scans import resume_stuck as _resume_stuck_scans, router as scans_router
 from .config import get_settings
 from .database import Base, engine, get_db
 from .accessories import (
@@ -52,6 +55,7 @@ from .measurements import (
     SIZE_FIELDS,
 )
 from .shared import (
+    full_wardrobe,
     img_response as _img_response,
     profile_dict as _profile_dict,
     raise_image_error as _raise_image_error,
@@ -109,6 +113,8 @@ def _cutout_backfill() -> None:
     from .cutout import start_backfill
 
     start_backfill()
+    # Videos, die bei einem Neustart mittendrin waren, sind weg: als abgebrochen markieren
+    _resume_stuck_scans()
 
 app.add_middleware(
     CORSMiddleware,
@@ -132,6 +138,9 @@ async def not_modified(request: Request, call_next):
 app.include_router(collections_router)
 app.include_router(mcp_router)
 app.include_router(outfits_router)
+app.include_router(wishlist_router)
+app.include_router(mcp_write_router)
+app.include_router(scans_router)
 
 
 def _image_url(request: Request, item_id: int) -> str:
@@ -1609,37 +1618,7 @@ def outfit_tryon(
 
 
 # ---------- Shopping ----------
-def _full_wardrobe(db: Session, user_id: int) -> list[dict]:
-    """Komplette Garderobe eines Nutzers inkl. Details und Stueckzahl.
-
-    Verwendet Column-Projection: lädt ausschließlich die benötigten Metadaten-
-    Spalten, keine Bild-BLOBs (die sind deferred). Verhindert massiven RAM-Verbrauch.
-    """
-    ci = models.ClothingItem
-    rows = db.execute(
-        select(
-            ci.id, ci.name, ci.category, ci.color, ci.material,
-            ci.pattern, ci.style, ci.occasion, ci.season,
-            ci.brand, ci.quantity, ci.details,
-        ).where(ci.user_id == user_id)
-    ).all()
-    return [
-        {
-            "id": r.id,
-            "name": r.name,
-            "category": r.category,
-            "color": r.color,
-            "material": r.material,
-            "pattern": r.pattern,
-            "style": r.style,
-            "occasion": r.occasion,
-            "season": r.season,
-            "brand": r.brand,
-            "quantity": r.quantity,
-            "details": r.details or {},
-        }
-        for r in rows
-    ]
+_full_wardrobe = full_wardrobe
 
 
 @app.post("/api/shopping/suggest", response_model=ShoppingSuggestResponse)

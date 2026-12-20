@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, fileToBase64 } from "../api";
 import { AccessoryFields, FragranceFields, WatchFields } from "./CollectionForm";
 import {
@@ -64,7 +64,7 @@ const KINDS = {
   },
 };
 
-export default function AddCollectionItem({ open, kind, onClose, meta, onCreated }) {
+export default function AddCollectionItem({ open, kind, onClose, meta, onCreated, seed }) {
   const config = KINDS[kind] || KINDS.watch;
   const picker = useImagePicker();
   const { images } = picker;
@@ -85,6 +85,16 @@ export default function AddCollectionItem({ open, kind, onClose, meta, onCreated
     if (open) config.loadBrands().then(setBrands).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, kind]);
+
+  // Gekauft von der Wunschliste: das Bild liegt schon als erstes Foto da, Marke und Name als Hinweis
+  const seededRef = useRef(null);
+  useEffect(() => {
+    if (!open || !seed || seededRef.current === seed) return;
+    seededRef.current = seed;
+    picker.addFiles(seed.files);
+    setHint(seed.hint || "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, seed]);
 
   function close() {
     picker.clear();
