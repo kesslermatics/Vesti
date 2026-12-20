@@ -29,6 +29,10 @@ EXPECTED_COLUMNS: dict[str, list[tuple[str, str, str, str | None, bool]]] = {
         ("ai_thumbnail_data","BYTEA",       "BLOB",        None,          True),
         ("has_ai_image",     "BOOLEAN",     "INTEGER",     "false",       False),
     ],
+    # Wunschliste: Farbe kam nach der ersten Version dazu
+    "wishlist_items": [
+        ("color", "VARCHAR(80)", "VARCHAR(80)", "''", False),
+    ],
     "users": [
         ("measurements",   "JSONB",      "JSON",       "'{}'", False),
         ("sizes",          "JSONB",      "JSON",       "'{}'", False),

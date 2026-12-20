@@ -25,7 +25,7 @@ from html import unescape
 from html.parser import HTMLParser
 from io import BytesIO
 from typing import Any
-from urllib.parse import unquote, urljoin, urlparse
+from urllib.parse import parse_qsl, unquote, urljoin, urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -245,6 +245,93 @@ def _offer(offers: Any) -> tuple[float | None, str]:
     return None, ""
 
 
+# Farbe/Variante in der Adresse, z. B. ?colorDisplayCode=09 (Uniqlo), ?variant=123 (Shopify), ?color=navy
+_VARIANT_KEY = re.compile(r"colou?r|farbe|variant|swatch|sku|dwvar|style", re.I)
+_IMG_URL = re.compile(r"https?://[^\s\"'<>\\]+?\.(?:jpe?g|png|webp)(?:\?[^\s\"'<>\\]*)?", re.I)
+_TOKEN_SPLIT = re.compile(r"[_\-.]")
+
+
+def _variant_values(url: str) -> list[str]:
+    return [v for k, v in parse_qsl(urlparse(url).query) if _VARIANT_KEY.search(k) and v and len(v) <= 40]
+
+
+def _matches_variant(variant: dict, values: list[str]) -> bool:
+    """Passt eine JSON-LD-Variante zur Farbe/Variante aus der Adresse?"""
+    fields = [str(variant.get(k) or "") for k in ("sku", "productID", "gtin", "gtin13", "mpn", "color", "@id", "url")]
+    for value in values:
+        v = value.lower()
+        for f in fields:
+            f = f.lower()
+            if f == v or f"variant={v}" in f or f.endswith(f"/{v}") or f.endswith(f"-{v}"):
+                return True
+    return False
+
+
+def _variant_image(html: str, default: str, values: list[str]) -> str | None:
+    """Bild der gewählten Farbe: viele Shops liefern serverseitig nur das Standardbild und stellen die
+    Farbe erst im Browser um, haben die Bilder aller Farben aber im Seitentext. Gesucht wird ein Bild
+    wie das Standardbild, das sich nur an einer Stelle unterscheidet und dort den Code trägt
+    (…/eugoods_58_465193_3x4.jpg → …/eugoods_09_465193_3x4.jpg)."""
+    base = urlparse(default)
+    folder, _, name = base.path.rpartition("/")
+    tokens = _TOKEN_SPLIT.split(name)
+    wanted = {v.lower() for v in values}
+    if wanted & {t.lower() for t in tokens}:
+        return None  # Standardbild ist schon die gewählte Farbe
+    best = None
+    for found in _IMG_URL.findall(html.replace("\\/", "/")):
+        cand = urlparse(unescape(found))
+        if cand.netloc != base.netloc:
+            continue
+        c_folder, _, c_name = cand.path.rpartition("/")
+        c_tokens = _TOKEN_SPLIT.split(c_name)
+        if c_folder != folder or len(c_tokens) != len(tokens):
+            continue
+        diff = [i for i, (a, b) in enumerate(zip(tokens, c_tokens)) if a != b]
+        if len(diff) == 1 and c_tokens[diff[0]].lower() in wanted:
+            url = f"{cand.scheme}://{cand.netloc}{cand.path}"
+            if not cand.query:
+                return url
+            best = best or url
+    return best
+
+
+_SKIP_IMAGE = re.compile(r"logo|icon|sprite|chip|swatch|badge|banner|placeholder|payment|flag|avatar", re.I)
+
+
+def _candidates(html: str, images: list[str], base_url: str, limit: int = 9) -> list[str]:
+    """Produktbilder der Seite (fürs Raster, wenn die Variante nicht eindeutig zu finden war):
+    gleicher Server wie das Hauptbild, keine Logos oder Farbfelder, je Pfad einmal."""
+    hosts = {urlparse(u).netloc for u in images} or {urlparse(base_url).netloc}
+    seen: set[str] = set()
+    out: list[str] = []
+    for found in [*images, *_IMG_URL.findall(html.replace("\\/", "/"))]:
+        u = urlparse(unescape(found))
+        if u.netloc not in hosts or _SKIP_IMAGE.search(u.path) or u.path in seen:
+            continue
+        seen.add(u.path)
+        out.append(f"{u.scheme}://{u.netloc}{u.path}" + (f"?{u.query}" if u.query and "width" not in u.query else ""))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _variant_context(html: str, values: list[str], limit: int = 5) -> list[str]:
+    """Kurze Stellen der Seite rund um den Code aus der Adresse (z. B. "displayCode":"09","name":"SCHWARZ"),
+    damit das Modell den Farbnamen der gewählten Variante lesen kann."""
+    text = html.replace("\\/", "/")
+    snippets: list[str] = []
+    for value in values:
+        for m in re.finditer(r'["=\s>]' + re.escape(value) + r'["<\s&]', text):
+            chunk = re.sub(r"<[^>]+>", " ", text[max(0, m.start() - 160): m.end() + 120])
+            chunk = re.sub(r"\s+", " ", chunk).strip()
+            if chunk and chunk not in snippets:
+                snippets.append(chunk[:300])
+            if len(snippets) >= limit:
+                return snippets
+    return snippets
+
+
 def read_page(html: str, base_url: str) -> dict[str, Any]:
     """Was die Seite über das Produkt verrät."""
     parser = _PageParser()
@@ -254,6 +341,8 @@ def read_page(html: str, base_url: str) -> dict[str, Any]:
         pass
 
     out: dict[str, Any] = {"name": "", "brand": "", "images": [], "price": None, "currency": "", "description": ""}
+    values = _variant_values(base_url)
+    variant_found = False
     for raw in parser.jsonld:
         try:
             data = json.loads(raw.strip())
@@ -270,7 +359,18 @@ def read_page(html: str, base_url: str) -> dict[str, Any]:
             out["description"] = out["description"] or _first_str(node.get("description"))
             for variant in node.get("hasVariant") or []:
                 if isinstance(variant, dict):
-                    out["images"] += _images(variant.get("image"))
+                    if values and _matches_variant(variant, values):
+                        # Die Variante aus der Adresse zuerst: ihr Bild, ihr Preis, ihre Farbe
+                        out["variant_color"] = _first_str(variant.get("color"))
+                        chosen = _images(variant.get("image"))
+                        if chosen:
+                            out["images"] = chosen + out["images"]
+                            variant_found = True
+                        price, currency = _offer(variant.get("offers"))
+                        if price:
+                            out["price"], out["currency"] = price, currency
+                    else:
+                        out["images"] += _images(variant.get("image"))
                     if out["price"] is None:
                         out["price"], out["currency"] = _offer(variant.get("offers"))
 
@@ -291,7 +391,19 @@ def read_page(html: str, base_url: str) -> dict[str, Any]:
         if full.startswith("http") and full not in seen:
             seen.add(full)
             images.append(full)
+    if values and images and not variant_found:
+        chosen = _variant_image(html, images[0], values)
+        if chosen:
+            images = [chosen] + [u for u in images if u != chosen]
+            variant_found = True
     out["images"] = images[:4]
+    out["variant_values"] = values
+    out["variant_found"] = variant_found
+    out.setdefault("variant_color", "")
+    if values:
+        out["variant_context"] = _variant_context(html, values)
+        if not variant_found:
+            out["candidates"] = _candidates(html, images, base_url)
     out["name"] = unescape(out["name"]).strip()[:300]
     out["brand"] = unescape(out["brand"]).strip()[:120]
     out["description"] = unescape(re.sub(r"<[^>]+>", " ", out["description"])).strip()[:2000]
@@ -304,35 +416,110 @@ def read_page(html: str, base_url: str) -> dict[str, Any]:
 # ══════════════════════════════════════════════════════════════
 
 
-def tidy_with_llm(facts: dict[str, Any], kind_hint: str) -> dict[str, str]:
-    """Titel ohne Shopnamen, Marke, Sammlung. Wirft bei Fehlern; der Aufrufer fällt zurück."""
+def tidy_with_llm(facts: dict[str, Any], kind_hint: str, image: bytes | None = None, grid: int = 0) -> dict[str, Any]:
+    """Titel ohne Shopnamen, Marke, Sammlung und Farbe. Mit `image` sieht das Modell das Produktbild;
+    ist `grid` > 0, ist es ein Raster mit so vielen nummerierten Bildern, aus denen es das der
+    gewählten Variante aussucht. Wirft bei Fehlern; der Aufrufer fällt zurück."""
+    image_rules = ""
+    if image and grid:
+        image_rules = f"""
+- "image": Das Bild zeigt {grid} nummerierte Produktbilder der Seite. Gib die Nummer des Bildes, das die
+  gewählte Variante zeigt (Farbe laut Adresse und "variante_auf_der_seite"); passt keins sicher, 0.
+- "color": die Farbe der gewählten Variante."""
+    elif image:
+        image_rules = """
+- "color": die Farbe des Produkts, wie sie auf dem Bild zu sehen ist."""
     prompt = f"""Du bekommst Angaben zu einem Produkt, das jemand auf seine Wunschliste setzen will.
 Bestimme daraus:
 - "name": ein kurzer, sauberer Produktname auf Deutsch oder wie im Shop, OHNE Marke, OHNE Shopnamen,
-  ohne "kaufen", Größen, Preise oder Artikelnummern. Beispiel: "Air Max 90 Sneaker" statt
+  OHNE Farbe, ohne "kaufen", Größen, Preise oder Artikelnummern. Beispiel: "Air Max 90 Sneaker" statt
   "Nike Air Max 90 Sneaker low - white | ZALANDO".
 - "brand": die Marke des Produkts (nicht der Shop!), in der üblichen Schreibweise, sonst "".
+- "color": die Farbe der gewählten Variante, kurz auf Deutsch (z. B. "Schwarz", "Dunkelblau", "Ecru").
+  Steht in der Adresse eine Farbe oder ein Farbcode (z. B. colorDisplayCode=09), gilt diese Variante;
+  den Namen dazu findest du oft in "variante_auf_der_seite" (z. B. "displayCode":"09","name":"SCHWARZ").
+  Sonst aus Name, Text oder Bild; unbekannt: "".
 - "kind": genau eins von "clothing" (Kleidung, Schuhe, Gürtel), "watch" (Armbanduhr),
   "accessory" (Schmuck, Taschen, Brillen, Mützen, Schals, Krawatten), "fragrance" (Parfum, Duft).
   Wenn es unklar ist, nimm "{kind_hint}".
 - "is_product": false, wenn das offensichtlich kein einzelnes Produkt ist (Startseite,
-  Kategorieseite, Fehlerseite, Captcha), sonst true.
+  Kategorieseite, Fehlerseite, Captcha), sonst true.{image_rules}
 
 Wenn nur die Adresse da ist, lies Marke und Produkt aus dem Pfad der Adresse.
 
 Angaben:
 {json.dumps(facts, ensure_ascii=False, indent=1)}
 
-Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "kind": "...", "is_product": true}}"""
-    response = openai_service._call_with_retry(model=get_settings().light_model, contents=[prompt])
+Antworte AUSSCHLIESSLICH mit JSON: {{"name": "...", "brand": "...", "color": "...", "kind": "...", "is_product": true{', "image": 0' if grid else ''}}}"""
+    contents: list[Any] = []
+    if image:
+        contents.extend(openai_service._image_parts([(image, "image/jpeg")]))
+    contents.append(prompt)
+    response = openai_service._call_with_retry(model=get_settings().light_model, contents=contents)
     data = openai_service._extract_json(response.text or "{}")
     kind = str(data.get("kind", "")).strip()
+    try:
+        picked = int(data.get("image") or 0)
+    except (TypeError, ValueError):
+        picked = 0
     return {
         "name": str(data.get("name", "")).strip()[:200],
         "brand": str(data.get("brand", "")).strip()[:120],
+        "color": str(data.get("color", "")).strip()[:80],
         "kind": kind if kind in KINDS else kind_hint,
         "is_product": "false" if data.get("is_product") is False else "true",
+        "image": picked if 0 < picked <= grid else 0,
     }
+
+
+def _small_jpeg(raw: bytes, long_side: int = 768) -> bytes | None:
+    try:
+        with Image.open(BytesIO(raw)) as img:
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.thumbnail((long_side, long_side), Image.Resampling.LANCZOS)
+            buf = BytesIO()
+            img.save(buf, format="JPEG", quality=82)
+            return buf.getvalue()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _candidate_grid(raws: list[bytes]) -> bytes:
+    """Bis zu 9 Bilder nummeriert im 3×3-Raster: ein Bild fürs Modell statt neun."""
+    from PIL import ImageDraw, ImageFont
+
+    tile = (256, 341)
+    cols = 3
+    rows = (len(raws) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * tile[0], rows * tile[1]), "white")
+    draw = ImageDraw.Draw(sheet)
+    try:
+        font = ImageFont.load_default(size=30)
+    except TypeError:
+        font = ImageFont.load_default()
+    for i, raw in enumerate(raws):
+        with Image.open(BytesIO(raw)) as img:
+            img = img.convert("RGB")
+            img.thumbnail(tile, Image.Resampling.LANCZOS)
+            x, y = (i % cols) * tile[0], (i // cols) * tile[1]
+            sheet.paste(img, (x + (tile[0] - img.width) // 2, y + (tile[1] - img.height) // 2))
+        draw.rectangle([x, y, x + 46, y + 40], fill="black")
+        draw.text((x + 10, y + 3), str(i + 1), fill="white", font=font)
+    buf = BytesIO()
+    sheet.save(buf, format="JPEG", quality=82)
+    return buf.getvalue()
+
+
+def _download_many(urls: list[str]) -> list[tuple[str, bytes]]:
+    """Mehrere Bilder parallel laden; was nicht klappt oder zu klein ist, fällt weg."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(url: str):
+        data = _download_image([url])
+        return (url, data) if data else None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return [r for r in pool.map(one, urls) if r]
 
 
 # ══════════════════════════════════════════════════════════════
@@ -390,6 +577,7 @@ class WishCreate(BaseModel):
     url: str = ""
     name: str = ""
     brand: str = ""
+    color: str = ""
     kind: str = ""          # Bereich, in dem der Nutzer gerade ist (Hinweis, wenn unklar)
     text: str = ""          # eingefügte Produktbeschreibung oder Begründung eines Vorschlags
     image_base64: str = ""
@@ -401,6 +589,7 @@ class WishUpdate(BaseModel):
     image_base64: str = ""  # eigenes Bild, z. B. ein Screenshot, wenn der Shop keins hergab
     name: str | None = None
     brand: str | None = None
+    color: str | None = None
     kind: str | None = None
     price: float | None = None
 
@@ -418,6 +607,7 @@ def _out(request: Request, w: models.WishlistItem) -> dict[str, Any]:
         "kind": w.kind,
         "name": w.name,
         "brand": w.brand,
+        "color": w.color or "",
         "url": w.url,
         "shop": w.shop,
         "price": w.price,
@@ -506,16 +696,40 @@ def create_wish(
         "text_der_seite": page.get("text", "")[:2500],
         "name_vom_nutzer": name,
         "marke_vom_nutzer": brand,
+        "farbe_vom_nutzer": payload.color.strip(),
+        "gewählte_variante_laut_adresse": page.get("variant_values") or [],
+        "farbe_laut_seite": page.get("variant_color", ""),
+        "variante_auf_der_seite": page.get("variant_context") or [],
     }
     facts = {k: v for k, v in facts.items() if v}
     if not facts:
         raise HTTPException(status_code=400, detail="Gib einen Link oder einen Namen ein.")
 
+    # Bild vorab laden, damit das Modell die Farbe sieht. Ist die Variante aus der Adresse nicht
+    # sicher gefunden, sieht es die Bilder der Seite als nummeriertes Raster und wählt eins.
+    raw_image = None
+    choices: list[tuple[str, bytes]] = []
+    if payload.image_base64:
+        raw_image = decode_b64(payload.image_base64, "Bilddaten")
+    elif page.get("candidates") and len(page["candidates"]) > 1:
+        choices = _download_many(page["candidates"])
+        raw_image = choices[0][1] if choices else _download_image(page.get("images") or [])
+    elif page.get("images"):
+        raw_image = _download_image(page["images"])
+
+    model_image, grid = None, 0
+    if len(choices) > 1:
+        model_image, grid = _candidate_grid([c[1] for c in choices]), len(choices)
+    elif raw_image:
+        model_image = _small_jpeg(raw_image)
+
     try:
-        tidy = tidy_with_llm(facts, kind_hint)
+        tidy = tidy_with_llm(facts, kind_hint, image=model_image, grid=grid)
     except Exception:  # noqa: BLE001 - ohne Modell: die Rohdaten nehmen
         log.warning("Wunschliste: Aufräumen fehlgeschlagen", exc_info=True)
-        tidy = {"name": "", "brand": "", "kind": kind_hint, "is_product": "true"}
+        tidy = {"name": "", "brand": "", "color": "", "kind": kind_hint, "is_product": "true", "image": 0}
+    if grid and tidy.get("image"):
+        raw_image = choices[tidy["image"] - 1][1]
 
     final_name = name or tidy["name"] or page.get("name", "")
     final_brand = brand or tidy["brand"] or page.get("brand", "")
@@ -530,17 +744,12 @@ def create_wish(
             detail=(f"{blocked} Gib Name und Marke selbst ein." if blocked else "Vesti hat keinen Namen gefunden. Gib ihn bitte selbst ein."),
         )
 
-    raw_image = None
-    if payload.image_base64:
-        raw_image = decode_b64(payload.image_base64, "Bilddaten")
-    elif page.get("images"):
-        raw_image = _download_image(page["images"])
-
     wish = models.WishlistItem(
         user_id=user.id,
         kind=tidy["kind"],
         name=final_name[:200],
         brand=final_brand[:120],
+        color=(payload.color.strip() or tidy.get("color") or page.get("variant_color") or "")[:80],
         url=url[:1000],
         shop=(page.get("site") or (_shop_name(url) if url else ""))[:120],
         price=page.get("price"),
@@ -573,6 +782,7 @@ def check_wish(wish_id: int, request: Request, db: Session = Depends(get_db), us
         f"Art: {KIND_LABEL.get(wish.kind, 'Produkt')}",
         f"Marke: {wish.brand}" if wish.brand else "",
         f"Produkt: {wish.name}",
+        f"Farbe: {wish.color}" if wish.color else "",
         f"Preis: {wish.price:.2f} {wish.currency}".replace(".", ",") if wish.price else "",
         f"Shop: {wish.shop}" if wish.shop else "",
         f"Beschreibung: {wish.description}" if wish.description else "",
@@ -605,6 +815,8 @@ def update_wish(wish_id: int, payload: WishUpdate, request: Request, db: Session
         wish.name = payload.name.strip()[:200]
     if payload.brand is not None:
         wish.brand = payload.brand.strip()[:120]
+    if payload.color is not None:
+        wish.color = payload.color.strip()[:80]
     if payload.kind in KINDS:
         wish.kind = payload.kind
     if payload.price is not None:

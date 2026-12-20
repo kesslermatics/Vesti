@@ -40,6 +40,37 @@ export function formatPrice(price, currency) {
   }
 }
 
+// Farbpunkt zu gängigen Farbnamen; der längste passende Name gewinnt ("dunkelblau" vor "blau")
+const COLOR_HEX = {
+  schwarz: "#1c1b1a", weiß: "#f7f5f0", weiss: "#f7f5f0", offwhite: "#efe9dc", ecru: "#ece3cf", creme: "#efe5cf",
+  natur: "#e6dac2", elfenbein: "#f0e8d6", beige: "#d8c6a6", sand: "#cdb68e", camel: "#b0854f", khaki: "#8c7f58",
+  grau: "#9b9893", hellgrau: "#c9c6c1", dunkelgrau: "#55524e", anthrazit: "#3b3a38", silber: "#c2c2c2",
+  blau: "#3d5c8f", hellblau: "#a9c3df", dunkelblau: "#1f2b45", navy: "#1f2b45", marine: "#1f2b45", türkis: "#3c9a98",
+  grün: "#4f6e3d", dunkelgrün: "#2e4632", oliv: "#6b6a3c", mint: "#a9d2bd", salbei: "#9aa98a",
+  rot: "#a7302b", bordeaux: "#5b1a24", weinrot: "#5b1a24", rosa: "#e7b3bd", pink: "#d9668f", altrosa: "#c99a9b",
+  braun: "#6e4b2f", dunkelbraun: "#3e2a1d", cognac: "#8a4f25", schoko: "#4a2f20", taupe: "#8b7d72",
+  gelb: "#e1c14b", senf: "#c79a2c", orange: "#d47c37", lila: "#6c4f8b", violett: "#6c4f8b", flieder: "#b9a4cf",
+  gold: "#c8a24a",
+};
+const COLOR_KEYS = Object.keys(COLOR_HEX).sort((a, b) => b.length - a.length);
+function colorHex(name) {
+  const n = String(name || "").toLowerCase();
+  const key = COLOR_KEYS.find((k) => n.includes(k));
+  return key ? COLOR_HEX[key] : null;
+}
+
+/** Farbe als Punkt und Name. */
+export function ColorTag({ color, className = "" }) {
+  if (!color) return null;
+  const hex = colorHex(color);
+  return (
+    <span className={`inline-flex min-w-0 items-center gap-1.5 ${className}`}>
+      {hex && <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full ring-1 ring-ink-900/15" style={{ background: hex }} />}
+      <span className="truncate">{color}</span>
+    </span>
+  );
+}
+
 const formatDate = (iso) => (iso ? new Date(iso).toLocaleDateString("de-DE", { day: "numeric", month: "long" }) : "");
 
 /** Daten und Aktionen der Wunschliste. Liegt im Shopping-Tab, damit auch das Prüf-Ergebnis merken kann. */
@@ -133,6 +164,7 @@ function WishCard({ wish, checking, onSelect, index }) {
         )}
       </div>
       <p className="mt-2.5 line-clamp-2 font-display text-[18px] font-semibold leading-[1.15] text-ink-900">{wish.name}</p>
+      {wish.color && <ColorTag color={wish.color} className="mt-1 max-w-full text-[12.5px] text-ink-800" />}
       {label && <p className="label-caps mt-1 truncate text-muted">{label}</p>}
     </motion.button>
   );
@@ -157,7 +189,7 @@ function PendingCard({ label }) {
 function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiImages, onOpen }) {
   const layerRef = useLayer(open, onClose);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: "", brand: "", kind: "" });
+  const [form, setForm] = useState({ name: "", brand: "", color: "", kind: "" });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const fileRef = useRef(null);
@@ -182,7 +214,7 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
   }
 
   function startEdit() {
-    setForm({ name: wish.name, brand: wish.brand, kind: LABEL_BY_KIND[wish.kind] || "Kleidung" });
+    setForm({ name: wish.name, brand: wish.brand, color: wish.color || "", kind: LABEL_BY_KIND[wish.kind] || "Kleidung" });
     setEditing(true);
   }
 
@@ -242,7 +274,7 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
 
             {editing ? (
               <div className="space-y-4">
-                {[["name", "Name"], ["brand", "Marke"]].map(([key, label]) => (
+                {[["name", "Name"], ["brand", "Marke"], ["color", "Farbe"]].map(([key, label]) => (
                   <label key={key} className="block">
                     <span className="label-caps block text-muted">{label}</span>
                     <input
@@ -256,7 +288,7 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
                 <div className="flex gap-3 pt-1">
                   <button
                     onClick={() => run("save", async () => {
-                      await wl.update(wish.id, { name: form.name, brand: form.brand, kind: KIND_BY_LABEL[form.kind] });
+                      await wl.update(wish.id, { name: form.name, brand: form.brand, color: form.color, kind: KIND_BY_LABEL[form.kind] });
                       setEditing(false);
                     })}
                     disabled={!form.name.trim() || busy === "save"}
@@ -280,8 +312,9 @@ function WishDetail({ wish, open, checking, wl, onClose, onBuy, lookup, useAiIma
                     <Pencil size={17} />
                   </button>
                 </div>
+                {wish.color && <ColorTag color={wish.color} className="mt-2 text-[15px] text-ink-800" />}
                 {(wish.price || wish.shop) && (
-                  <p className="mt-2 text-[15px] text-ink-800">
+                  <p className="mt-1.5 text-[15px] text-ink-800">
                     {[formatPrice(wish.price, wish.currency), wish.shop].filter(Boolean).join(" · ")}
                   </p>
                 )}

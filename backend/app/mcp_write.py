@@ -285,6 +285,7 @@ class WishIn(BaseModel):
     url: str = ""
     name: str = ""
     brand: str = ""
+    color: str = ""
     kind: str = ""
     check: bool = False  # gleich gegen den Schrank prüfen (dauert 20–40 s)
 
@@ -300,7 +301,7 @@ def mcp_add_wish(payload: WishIn, request: Request, db: Session = Depends(get_db
     if not payload.url.strip() and not payload.name.strip():
         raise HTTPException(status_code=400, detail="url oder name angeben.")
     wish = wishlist_api.create_wish(
-        wishlist_api.WishCreate(url=payload.url, name=payload.name, brand=payload.brand, kind=payload.kind),
+        wishlist_api.WishCreate(url=payload.url, name=payload.name, brand=payload.brand, color=payload.color, kind=payload.kind),
         request, db, user,
     )
     if payload.check:
