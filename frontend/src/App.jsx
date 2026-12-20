@@ -25,12 +25,11 @@ import ConfirmHost from "./components/ConfirmDialog";
 import { useLayer } from "./components/layers";
 
 // Vier Haupteinträge in der Bottom-Bar. Die Sammlungen sind bewusst KEINE
-// eigenen Tabs, sondern liegen als Segmented Control innerhalb von "Sammlung" –
-// sieben Tabs wären auf einem Handy nicht mehr bedienbar.
+// eigenen Tabs, sondern liegen als Segmented Control innerhalb von "Sammlung".
+// Profil und Analyse öffnen sich aus dem Konto-Menü oben rechts.
 const TAB = {
   COLLECTION: "collection",
   OUTFITS: "outfits",
-  ANALYTICS: "analytics",
   SHOPPING: "shopping",
   CHAT: "chat",
 };
@@ -38,7 +37,6 @@ const TAB = {
 const TABS = [
   { id: TAB.COLLECTION, label: "Sammlung", Icon: Shirt },
   { id: TAB.OUTFITS,    label: "Outfits",  Icon: Sparkles },
-  { id: TAB.ANALYTICS,  label: "Analyse",  Icon: ChartPie },
   { id: TAB.SHOPPING,   label: "Shopping", Icon: ShoppingBag },
   { id: TAB.CHAT,       label: "Stylist",  Icon: MessageCircle },
 ];
@@ -136,7 +134,7 @@ function EmptyShelf({ title, text }) {
 }
 
 // ── Konto-Menü: klappt unter den Initialen auf, wie die Menüs der Produktseiten ──
-function AccountMenu({ open, anchorRef, user, onClose, onOpenProfile, onLogout }) {
+function AccountMenu({ open, anchorRef, user, onClose, onOpenProfile, onOpenAnalytics, onLogout }) {
   const [pos, setPos] = useState(null);
   // Escape und Zurück schließen das Menü
   useLayer(open, onClose, { dialog: false });
@@ -170,6 +168,13 @@ function AccountMenu({ open, anchorRef, user, onClose, onOpenProfile, onLogout }
               <span>
                 <span className="block text-[14px] text-ink-900">Profil & Maße</span>
                 <span className="block text-[12px] text-muted">Maße, Größen, Stil-Notizen</span>
+              </span>
+            </button>
+            <button role="menuitem" onClick={() => { onClose(); onOpenAnalytics(); }} className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3 text-left transition hover:bg-linen">
+              <ChartPie size={17} strokeWidth={1.7} className="text-ink-900" />
+              <span>
+                <span className="block text-[14px] text-ink-900">Analyse</span>
+                <span className="block text-[12px] text-muted">Dein Stilbericht in Zahlen</span>
               </span>
             </button>
             <button role="menuitem" onClick={onLogout} className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3 text-left text-[14px] text-clay-600 transition hover:bg-linen">
@@ -230,6 +235,7 @@ export default function App() {
   const accountRef = useRef(null);
   const closeAccount = useCallback(() => setAccountOpen(false), []);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [outfitBuilderOpen, setOutfitBuilderOpen] = useState(false);
@@ -322,6 +328,7 @@ export default function App() {
     setSelectedFragrance(null);
     setAccountOpen(false);
     setProfileOpen(false);
+    setAnalyticsOpen(false);
     setTab(TAB.COLLECTION);
   }, []);
 
@@ -683,22 +690,6 @@ export default function App() {
             </motion.div>
           )}
 
-          {/* ─────────── Analyse ─────────── */}
-          {tab === TAB.ANALYTICS && (
-            <motion.div
-              key="analytics"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-            >
-              <Analytics
-                hasWatches={watches.length > 0}
-                hasFragrances={fragrances.length > 0}
-                hasAccessories={accessories.length > 0}
-              />
-            </motion.div>
-          )}
-
           {/* ─────────── Shopping ─────────── */}
           {tab === TAB.SHOPPING && (
             <motion.div
@@ -907,6 +898,7 @@ export default function App() {
         user={user}
         onClose={closeAccount}
         onOpenProfile={() => setProfileOpen(true)}
+        onOpenAnalytics={() => setAnalyticsOpen(true)}
         onLogout={logout}
       />
 
@@ -915,6 +907,16 @@ export default function App() {
       {/* Profil als eigene Seite über allem, damit es kein eigener Tab sein muss */}
       <AnimatePresence>
         {profileOpen && <Profile user={user} onUpdated={setUser} onClose={() => setProfileOpen(false)} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {analyticsOpen && (
+          <Analytics
+            onClose={() => setAnalyticsOpen(false)}
+            hasWatches={watches.length > 0}
+            hasFragrances={fragrances.length > 0}
+            hasAccessories={accessories.length > 0}
+          />
+        )}
       </AnimatePresence>
     </div>
   );

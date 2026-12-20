@@ -1,8 +1,9 @@
 ﻿import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChartPie, Droplets, Gem, Watch } from "lucide-react";
+import { ArrowLeft, ChartPie, Droplets, Gem, Watch } from "lucide-react";
 import { api } from "../api";
 import DepartmentTabs from "./boutique/DepartmentTabs";
+import { useLayer } from "./layers";
 import {
   Findings, KeyFigures, ProportionBar, RankedList, RankedPair, ReportSection,
   SeasonColumns, StatusRows, StylistVerdict, SwatchBook, WordCloud, num,
@@ -411,7 +412,42 @@ const SUBTITLE = {
   fragrances: "Was deine Düfte über dich erzählen.",
 };
 
-export default function Analytics({ hasWatches = false, hasFragrances = false, hasAccessories = false }) {
+/** Die Analyse als eigene Seite über allem, geöffnet aus dem Konto-Menü (wie „Profil & Maße“). */
+export default function AnalyticsPage({ onClose, ...props }) {
+  const layerRef = useLayer(true, onClose);
+  return (
+    <motion.div
+      ref={layerRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Analyse"
+      className="fixed inset-0 z-50 flex flex-col bg-paper outline-none"
+      initial={{ opacity: 0, x: 40 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 40 }}
+      transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <div className="flex-shrink-0 bg-paper/90 backdrop-blur-md" style={{ paddingTop: "max(env(safe-area-inset-top), 0.5rem)" }}>
+        <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-2">
+          <button onClick={onClose} aria-label="Zurück" className="flex h-11 w-11 items-center justify-center rounded-full text-ink-900 hover:bg-linen">
+            <ArrowLeft size={20} />
+          </button>
+          <p className="flex-1 text-center font-display text-[19px] font-semibold text-ink-900">Analyse</p>
+          <span className="w-11" />
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto max-w-3xl px-5 pb-10 pt-2">
+          <Analytics {...props} />
+          <div style={{ height: "env(safe-area-inset-bottom)" }} />
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+function Analytics({ hasWatches = false, hasFragrances = false, hasAccessories = false }) {
   const [view, setView] = useState("wardrobe");
   const available = VIEWS.filter(
     (v) =>
